@@ -267,11 +267,11 @@ function kf_product_card( $product, $compact = false ) {
 	$price = kf_price_html( $product );
 	$subtitle = kf_subtitle( $product );
 	?>
-	<article class="min-w-0">
+	<article class="flex min-w-0 flex-col">
 		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( kf_card_url( $product ) ); ?>">
 			<?php kf_product_image( $id, 'large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105', '(min-width: 640px) 33vw, 50vw' ); ?>
 		</a>
-		<div class="p-2">
+		<div class="flex flex-1 flex-col p-2">
 			<p class="truncate text-sm font-semibold"><?php echo esc_html( $name ); ?></p>
 			<?php if ( ! $compact ) : ?>
 				<?php if ( '' !== $subtitle ) : ?>
@@ -280,10 +280,12 @@ function kf_product_card( $product, $compact = false ) {
 				<?php if ( $price ) : ?>
 					<p class="text-sm font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
 				<?php endif; ?>
-				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta mt-2 w-full' ); ?>">
-					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
-					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
-				</a>
+				<div class="mt-auto pt-2">
+					<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
+						<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+						<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
+					</a>
+				</div>
 			<?php endif; ?>
 		</div>
 	</article>

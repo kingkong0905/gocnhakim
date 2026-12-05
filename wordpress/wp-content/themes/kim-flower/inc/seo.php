@@ -41,12 +41,7 @@ function kim_flower_seo_title( $title ) {
 		return $title;
 	}
 
-	$seo = (string) get_post_meta( get_queried_object_id(), '_kf_seo_title', true );
-	if ( '' === $seo ) {
-		return $title;
-	}
-
-	return $seo . ' | ' . get_bloginfo( 'name' );
+	return kim_flower_seo_product_title( get_queried_object_id() ) . ' | ' . get_bloginfo( 'name' );
 }
 add_filter( 'pre_get_document_title', 'kim_flower_seo_title' );
 
@@ -74,7 +69,22 @@ function kim_flower_seo_post_description( $post_id ) {
 		$text = has_excerpt( $post_id ) ? get_the_excerpt( $post_id ) : get_post_field( 'post_content', $post_id );
 	}
 
-	$text = trim( preg_replace( '/\s+/u', ' ', wp_strip_all_tags( strip_shortcodes( (string) $text ) ) ) );
+	return kim_flower_seo_trim( $text );
+}
+
+/**
+ * A text as a meta description: plain text, at most 160 characters, cut at a word.
+ *
+ * @param string $text Text, may contain HTML.
+ * @return string
+ */
+function kim_flower_seo_trim( $text ) {
+	// Links go (the "view on Instagram" link is not part of the description). Other tags become spaces, so words
+	// from different lines do not run together.
+	$text = (string) preg_replace( '#<a\b[^>]*>.*?</a>#is', ' ', (string) $text );
+	$text = strip_shortcodes( $text );
+	$text = html_entity_decode( (string) preg_replace( '/<[^>]*>/', ' ', $text ), ENT_QUOTES, 'UTF-8' );
+	$text = trim( preg_replace( '/\s+/u', ' ', $text ) );
 	if ( mb_strlen( $text ) <= 160 ) {
 		return $text;
 	}
@@ -85,6 +95,38 @@ function kim_flower_seo_post_description( $post_id ) {
 		$cut = mb_substr( $cut, 0, $space );
 	}
 	return rtrim( $cut, " ,.;:-" ) . '…';
+}
+
+/**
+ * SEO title of a product: the title Gemini wrote, or the product name.
+ *
+ * @param int $product_id Product ID.
+ * @return string
+ */
+function kim_flower_seo_product_title( $product_id ) {
+	$seo = trim( (string) get_post_meta( $product_id, '_kf_seo_title', true ) );
+	return '' !== $seo ? $seo : get_the_title( $product_id );
+}
+
+/**
+ * Meta description of a product, at most 160 characters: the description Gemini wrote, else the short description,
+ * else the start of the description, else the name with the tagline.
+ *
+ * @param int $product_id Product ID.
+ * @return string
+ */
+function kim_flower_seo_product_description( $product_id ) {
+	$text    = trim( (string) get_post_meta( $product_id, '_kf_seo_description', true ) );
+	$product = '' === $text && function_exists( 'wc_get_product' ) ? wc_get_product( $product_id ) : null;
+	if ( $product ) {
+		$text = $product->get_short_description() ? $product->get_short_description() : $product->get_description();
+	}
+
+	$text = kim_flower_seo_trim( $text );
+	if ( '' === $text ) {
+		$text = get_the_title( $product_id ) . ' – ' . get_bloginfo( 'name' ) . '. ' . kf_text( 'kf_tagline_secondary' ) . '.';
+	}
+	return $text;
 }
 
 /**
@@ -204,36 +246,135 @@ function kim_flower_seo_post_head( $id ) {
 }
 
 /**
- * Meta description and Open Graph tags for product and post pages.
+ * Meta description, Open Graph, Twitter tags and structured data (JSON-LD) for a product.
+ *
+ * @param int $id Product ID.
+ */
+function kim_flower_seo_product_head( $id ) {
+	$product = function_exists( 'wc_get_product' ) ? wc_get_product( $id ) : null;
+	if ( ! $product ) {
+		return;
+	}
+
+	$url         = get_permalink( $id );
+	$title       = kim_flower_seo_product_title( $id );
+	$name        = $product->get_name();
+	$description = kim_flower_seo_product_description( $id );
+	$site        = get_bloginfo( 'name' );
+	$price       = (string) $product->get_price();
+
+	$image_ids = array_slice( kf_product_image_ids( $product ), 0, 5 );
+	$images    = array();
+	foreach ( $image_ids as $image_id ) {
+		$image_url = (string) wp_get_attachment_image_url( $image_id, 'large' );
+		if ( '' !== $image_url ) {
+			$images[] = $image_url;
+		}
+	}
+	$image = $images ? $images[0] : '';
+	$alt   = $image_ids ? (string) get_post_meta( $image_ids[0], '_wp_attachment_image_alt', true ) : '';
+	if ( '' === $alt ) {
+		$alt = $name;
+	}
+
+	$tags = array(
+		'<meta name="description" content="' . esc_attr( $description ) . '">',
+		'<meta property="og:type" content="product">',
+		'<meta property="og:title" content="' . esc_attr( $title ) . '">',
+		'<meta property="og:description" content="' . esc_attr( $description ) . '">',
+		'<meta property="og:url" content="' . esc_url( $url ) . '">',
+		'<meta property="og:site_name" content="' . esc_attr( $site ) . '">',
+		'<meta property="og:locale" content="vi_VN">',
+		'<meta property="product:availability" content="instock">',
+	);
+	if ( '' !== $price ) {
+		$tags[] = '<meta property="product:price:amount" content="' . esc_attr( $price ) . '">';
+		$tags[] = '<meta property="product:price:currency" content="VND">';
+	}
+	if ( '' !== $image ) {
+		$tags[] = '<meta property="og:image" content="' . esc_url( $image ) . '">';
+		$tags[] = '<meta property="og:image:alt" content="' . esc_attr( $alt ) . '">';
+	}
+	$tags[] = '<meta name="twitter:card" content="' . ( '' !== $image ? 'summary_large_image' : 'summary' ) . '">';
+	$tags[] = '<meta name="twitter:title" content="' . esc_attr( $title ) . '">';
+	$tags[] = '<meta name="twitter:description" content="' . esc_attr( $description ) . '">';
+	if ( '' !== $image ) {
+		$tags[] = '<meta name="twitter:image" content="' . esc_url( $image ) . '">';
+	}
+	foreach ( $tags as $tag ) {
+		echo $tag . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value is escaped above.
+	}
+
+	// Structured data: the product with its photos and price, and the breadcrumb trail.
+	$organization = array(
+		'@type' => 'Organization',
+		'name'  => $site,
+		'url'   => home_url( '/' ),
+	);
+	$node = array(
+		'@type'       => 'Product',
+		'@id'         => $url . '#product',
+		'name'        => $name,
+		'description' => $description,
+		'url'         => $url,
+		'brand'       => array(
+			'@type' => 'Brand',
+			'name'  => $site,
+		),
+	);
+	if ( $images ) {
+		$node['image'] = $images;
+	}
+	if ( '' !== $price ) {
+		$amount         = (float) $price;
+		$node['offers'] = array(
+			'@type'         => 'Offer',
+			'url'           => $url,
+			'priceCurrency' => 'VND',
+			'price'         => floor( $amount ) === $amount ? (int) $amount : $amount,
+			'availability'  => 'https://schema.org/InStock',
+			'itemCondition' => 'https://schema.org/NewCondition',
+			'seller'        => $organization,
+		);
+	}
+
+	$graph = array(
+		'@context' => 'https://schema.org',
+		'@graph'   => array(
+			$node,
+			array(
+				'@type'           => 'BreadcrumbList',
+				'itemListElement' => array(
+					array(
+						'@type'    => 'ListItem',
+						'position' => 1,
+						'name'     => $site,
+						'item'     => home_url( '/' ),
+					),
+					array(
+						'@type'    => 'ListItem',
+						'position' => 2,
+						'name'     => $name,
+						'item'     => $url,
+					),
+				),
+			),
+		),
+	);
+	$json = wp_json_encode( $graph, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
+	echo '<script type="application/ld+json">' . str_replace( '</', '<\/', (string) $json ) . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON, with "</" escaped.
+}
+
+/**
+ * Meta description, Open Graph and structured data for product and post pages.
  */
 function kim_flower_seo_head() {
 	if ( is_singular( 'post' ) ) {
 		kim_flower_seo_post_head( get_queried_object_id() );
 		return;
 	}
-	if ( ! is_singular( 'product' ) ) {
-		return;
-	}
-
-	$id          = get_queried_object_id();
-	$description = (string) get_post_meta( $id, '_kf_seo_description', true );
-	if ( '' === $description ) {
-		return;
-	}
-
-	$title = (string) get_post_meta( $id, '_kf_seo_title', true );
-	if ( '' === $title ) {
-		$title = get_the_title( $id );
-	}
-	$image = get_the_post_thumbnail_url( $id, 'large' );
-
-	echo '<meta name="description" content="' . esc_attr( $description ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
-	echo '<meta property="og:type" content="product">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup.
-	echo '<meta property="og:title" content="' . esc_attr( $title ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
-	echo '<meta property="og:description" content="' . esc_attr( $description ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
-	echo '<meta property="og:url" content="' . esc_url( get_permalink( $id ) ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
-	if ( $image ) {
-		echo '<meta property="og:image" content="' . esc_url( $image ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+	if ( is_singular( 'product' ) ) {
+		kim_flower_seo_product_head( get_queried_object_id() );
 	}
 }
 add_action( 'wp_head', 'kim_flower_seo_head', 5 );
@@ -242,13 +383,15 @@ add_action( 'wp_head', 'kim_flower_seo_head', 5 );
  * Post editor: SEO title and meta description for search results.
  */
 function kim_flower_post_seo_box() {
-	add_meta_box(
-		'kf_post_seo',
-		__( 'SEO for search results', 'kim-flower' ),
-		'kim_flower_post_seo_html',
-		'post',
-		'normal'
-	);
+	foreach ( array( 'post', 'product' ) as $kf_type ) {
+		add_meta_box(
+			'kf_post_seo',
+			__( 'SEO for search results', 'kim-flower' ),
+			'kim_flower_post_seo_html',
+			$kf_type,
+			'normal'
+		);
+	}
 }
 add_action( 'add_meta_boxes', 'kim_flower_post_seo_box' );
 
@@ -263,11 +406,11 @@ function kim_flower_post_seo_html( $post ) {
 
 	echo '<p><label for="kf_seo_title"><strong>' . esc_html__( 'SEO title', 'kim-flower' ) . '</strong></label><br>';
 	echo '<input type="text" id="kf_seo_title" name="kf_seo_title" class="widefat" maxlength="70" value="' . esc_attr( $title ) . '"></p>';
-	echo '<p class="description">' . esc_html__( 'About 60 characters or fewer. Leave empty to use the post title.', 'kim-flower' ) . '</p>';
+	echo '<p class="description">' . esc_html__( 'About 60 characters or fewer. Leave empty to use the title.', 'kim-flower' ) . '</p>';
 
 	echo '<p><label for="kf_seo_description"><strong>' . esc_html__( 'Meta description', 'kim-flower' ) . '</strong></label><br>';
 	echo '<textarea id="kf_seo_description" name="kf_seo_description" class="widefat" rows="3" maxlength="160">' . esc_textarea( $desc ) . '</textarea></p>';
-	echo '<p class="description">' . esc_html__( '160 characters or fewer. Leave empty to use the excerpt, or the start of the post.', 'kim-flower' ) . '</p>';
+	echo '<p class="description">' . esc_html__( '160 characters or fewer. Leave empty to use the excerpt or the start of the text.', 'kim-flower' ) . '</p>';
 }
 
 /**
@@ -299,3 +442,4 @@ function kim_flower_save_post_seo( $post_id ) {
 	}
 }
 add_action( 'save_post_post', 'kim_flower_save_post_seo' );
+add_action( 'save_post_product', 'kim_flower_save_post_seo' );

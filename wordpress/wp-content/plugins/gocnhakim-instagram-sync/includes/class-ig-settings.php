@@ -30,9 +30,12 @@ class GOCNHAKIM_IG_Settings {
 			'ig_username'     => '',
 			'frequency'       => 'hourly',  // Each run reads every post again, so hourly costs about 24 times daily.
 			'on_removed'      => 'draft',
-			'cf_enabled'      => 0,         // Upload product photos to Cloudflare Images and serve them from there.
-			'cf_account_id'   => '',
-			'cf_api_token'    => '',
+			'r2_enabled'           => 0,    // Upload product photos to a Cloudflare R2 bucket and serve them from there.
+			'r2_account_id'        => '',
+			'r2_access_key_id'     => '',
+			'r2_secret_access_key' => '',
+			'r2_bucket'            => '',
+			'r2_public_url'        => '',   // Public domain of the bucket, for example https://images.gocnhakim.com.
 			'gemini_enabled'  => 0,         // Write a product URL slug from the photo and caption for new products.
 			'gemini_api_key'  => '',
 			'gemini_model'    => '',

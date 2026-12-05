@@ -125,27 +125,18 @@ add_filter(
 			);
 		}
 
-		if ( 'api.cloudflare.com' === $host ) {
+		if ( false !== strpos( $host, '.r2.cloudflarestorage.com' ) ) {
 			$method = isset( $args['method'] ) ? $args['method'] : 'GET';
-			$GLOBALS['apify']['cf_calls'][] = array(
+			$GLOBALS['apify']['r2_calls'][] = array(
 				'method' => $method,
+				'url'    => $url,
 				'auth'   => isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '',
 			);
-			if ( 'POST' === $method ) {
-				$GLOBALS['apify']['cf_uploads'] = ( isset( $GLOBALS['apify']['cf_uploads'] ) ? $GLOBALS['apify']['cf_uploads'] : 0 ) + 1;
-				$GLOBALS['apify']['cf_multipart_ok'] = isset( $args['body'] ) && false !== strpos( $args['body'], 'name="file"; filename=' );
-				$id = 'cf-img-' . $GLOBALS['apify']['cf_uploads'];
-				return apify_json(
-					array(
-						'success' => true,
-						'result'  => array(
-							'id'       => $id,
-							'variants' => array( 'https://imagedelivery.net/acct/' . $id . '/thumb', 'https://imagedelivery.net/acct/' . $id . '/public' ),
-						),
-					)
-				);
+			if ( 'PUT' === $method ) {
+				$GLOBALS['apify']['r2_puts'] = ( isset( $GLOBALS['apify']['r2_puts'] ) ? $GLOBALS['apify']['r2_puts'] : 0 ) + 1;
+				return apify_json( array(), 200 );
 			}
-			return apify_json( array( 'success' => true, 'result' => array() ) );
+			return apify_json( array(), 200 );
 		}
 
 		if ( 'scontent.cdninstagram.com' === $host ) {
@@ -263,9 +254,12 @@ save_settings(
 		'apify_token'    => 'APIFY-TEST-TOKEN',
 		'apify_username' => 'kim.officialforwork',
 		'apify_limit'    => 50,
-		'cf_enabled'     => 1,
-		'cf_account_id'  => 'acc123',
-		'cf_api_token'   => 'CF-TOKEN',
+		'r2_enabled'           => 1,
+		'r2_account_id'        => 'acc123',
+		'r2_access_key_id'     => 'AKIDTEST',
+		'r2_secret_access_key' => 'R2-SECRET',
+		'r2_bucket'            => 'gocnhakim-images',
+		'r2_public_url'        => 'https://images.test.example',
 		'gemini_enabled' => 1,
 		'gemini_api_key' => 'GEMINI-KEY',
 		'gemini_model'   => 'gemini-test',
@@ -418,24 +412,44 @@ check( 'S10 order is C (Dec 3), A (Dec 1), B (Nov 15) (expected ' . implode( ','
 check( 'S10 Instagram time stored on the product', strtotime( '2026-12-03T10:00:00.000Z' ) === (int) get_post_meta( $expected[0], '_ig_timestamp', true ) );
 check( 'S10 product detail "other products" uses the same order', $order[0] === $expected[0] );
 
-echo '--- Scenario 11: product photos go to Cloudflare once and are served from there ---' . PHP_EOL;
-check( 'S11 one Cloudflare upload per product photo (4)', 4 === (int) $GLOBALS['apify']['cf_uploads'] );
-check( 'S11 upload was multipart with a file field', true === ( isset( $GLOBALS['apify']['cf_multipart_ok'] ) ? $GLOBALS['apify']['cf_multipart_ok'] : false ) );
-check( 'S11 Cloudflare calls used the bearer token', 'Bearer CF-TOKEN' === $GLOBALS['apify']['cf_calls'][0]['auth'] );
+echo '--- Scenario 11: product photos go to R2 once and are served from there ---' . PHP_EOL;
+$r2_puts_after_sync = (int) $GLOBALS['apify']['r2_puts'];
+check( 'S11 product photos were uploaded to R2 (' . $r2_puts_after_sync . ' files)', $r2_puts_after_sync > 0 );
+$first_put = null;
+foreach ( $GLOBALS['apify']['r2_calls'] as $call ) {
+	if ( 'PUT' === $call['method'] ) {
+		$first_put = $call;
+		break;
+	}
+}
+check( 'S11 uploads are signed with the access key', null !== $first_put && 0 === strpos( $first_put['auth'], 'AWS4-HMAC-SHA256 Credential=AKIDTEST/' ) );
+check( 'S11 uploads go to the bucket under uploads/', null !== $first_put && false !== strpos( $first_put['url'], 'acc123.r2.cloudflarestorage.com/gocnhakim-images/uploads/' ) );
 $p_a = product_for( '1001' );
 $img = $p_a->get_image_id();
-$cf  = (string) get_post_meta( $img, '_cf_url', true );
-check( 'S11 photo has a Cloudflare delivery URL (' . $cf . ')', 0 === strpos( $cf, 'https://imagedelivery.net/acct/' ) );
-check( 'S11 wp_get_attachment_url serves the Cloudflare URL', $cf === wp_get_attachment_url( $img ) );
-$src = wp_get_attachment_image_src( $img, 'full' );
-check( 'S11 image src is the Cloudflare URL', is_array( $src ) && $cf === $src[0] );
-$before = (int) $GLOBALS['apify']['cf_uploads'];
+check( 'S11 photo is marked as uploaded', '1' === (string) get_post_meta( $img, '_r2_uploaded', true ) );
+$r2_url = wp_get_attachment_url( $img );
+check( 'S11 wp_get_attachment_url serves the R2 public URL (' . $r2_url . ')', 0 === strpos( $r2_url, 'https://images.test.example/uploads/' ) );
+$src = wp_get_attachment_image_src( $img, 'large' );
+check( 'S11 image src is the R2 URL', is_array( $src ) && 0 === strpos( $src[0], 'https://images.test.example/uploads/' ) );
+$srcset = (string) wp_get_attachment_image_srcset( $img, 'large' );
+check( 'S11 srcset uses the R2 URLs', false !== strpos( $srcset, 'https://images.test.example/uploads/' ) && false === strpos( $srcset, 'localhost' ) );
+$before = (int) $GLOBALS['apify']['r2_puts'];
 $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
-check( 'S11 a second sync uploads nothing again', $before === (int) $GLOBALS['apify']['cf_uploads'] && 'ok' === $report['status'] );
-save_settings( array( 'cf_enabled' => 0 ) );
-check( 'S11 with Cloudflare off, the WordPress copy is served', false === strpos( wp_get_attachment_url( $img ), 'imagedelivery.net' ) );
-save_settings( array( 'cf_enabled' => 1 ) );
-check( 'S11 with Cloudflare on again, the Cloudflare URL is served', $cf === wp_get_attachment_url( $img ) );
+check( 'S11 a second sync uploads nothing again', $before === (int) $GLOBALS['apify']['r2_puts'] && 'ok' === $report['status'] );
+
+// Resync: every product photo is queued again and uploaded in the background batch.
+$puts_before_resync = (int) $GLOBALS['apify']['r2_puts'];
+$queued = GOCNHAKIM_IG_R2::start_resync();
+check( 'S11 resync queues every product photo (4)', 4 === $queued );
+GOCNHAKIM_IG_R2::run_batch();
+$resync = GOCNHAKIM_IG_R2::status();
+check( 'S11 resync uploads the queued photos again', (int) $GLOBALS['apify']['r2_puts'] > $puts_before_resync );
+check( 'S11 resync reports 4 done, 0 failed, 0 waiting', 4 === $resync['done'] && 0 === $resync['failed'] && 0 === $resync['waiting'] );
+
+save_settings( array( 'r2_enabled' => 0 ) );
+check( 'S11 with R2 off, the WordPress copy is served', false === strpos( wp_get_attachment_url( $img ), 'images.test.example' ) );
+save_settings( array( 'r2_enabled' => 1 ) );
+check( 'S11 with R2 on again, the R2 URL is served', 0 === strpos( wp_get_attachment_url( $img ), 'https://images.test.example/uploads/' ) );
 
 echo '--- Scenario 12: Gemini writes the URL of new products ---' . PHP_EOL;
 check( 'S12 Gemini called once per new product (3)', 3 === count( $GLOBALS['apify']['gemini_calls'] ) );

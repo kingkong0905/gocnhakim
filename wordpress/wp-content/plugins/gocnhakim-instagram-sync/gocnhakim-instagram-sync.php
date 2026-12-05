@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: gocnhakim Instagram Sync
- * Description: Imports Instagram posts as WooCommerce products. The name and price come from the caption. Optional: serves product photos from Cloudflare Images, and writes product URLs with Google Gemini.
+ * Description: Imports Instagram posts as WooCommerce products. The name and price come from the caption. Optional: stores product photos in Cloudflare R2, and writes product URLs with Google Gemini.
  * Version: 1.3.0
  * Requires at least: 6.5
  * Requires PHP: 7.4
@@ -21,11 +21,11 @@ require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-parser.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-settings.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-api.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-apify.php';
-require_once GOCNHAKIM_IG_DIR . 'includes/class-cf-images.php';
+require_once GOCNHAKIM_IG_DIR . 'includes/class-r2-images.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-gemini.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-sync.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-admin.php';
-require_once GOCNHAKIM_IG_DIR . 'includes/class-cf-admin.php';
+require_once GOCNHAKIM_IG_DIR . 'includes/class-r2-admin.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-gemini-admin.php';
 
 /**
@@ -40,9 +40,9 @@ function gocnhakim_ig_boot() {
 	add_action( GOCNHAKIM_IG_Sync::CRON_HOOK, array( 'GOCNHAKIM_IG_Sync', 'run_from_cron' ) );
 	add_action( 'init', array( 'GOCNHAKIM_IG_Sync', 'ensure_scheduled' ) );
 	GOCNHAKIM_IG_Admin::init();
-	GOCNHAKIM_IG_Cloudflare_Admin::init();
+	GOCNHAKIM_IG_R2_Admin::init();
 	GOCNHAKIM_IG_Gemini_Admin::init();
-	GOCNHAKIM_IG_Cloudflare::init();
+	GOCNHAKIM_IG_R2::init();
 }
 add_action( 'plugins_loaded', 'gocnhakim_ig_boot' );
 

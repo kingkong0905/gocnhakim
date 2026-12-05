@@ -441,7 +441,7 @@ class GOCNHAKIM_IG_Sync {
 			$this->apply_gemini_content( $product, $caption, $title );
 		}
 
-		$this->sync_cloudflare( $product );
+		$this->sync_r2( $product );
 
 		if ( $is_new ) {
 			$this->report['created']++;
@@ -482,23 +482,23 @@ class GOCNHAKIM_IG_Sync {
 	}
 
 	/**
-	 * Uploads the product's photos that are not on Cloudflare yet. Photos already uploaded are skipped, so an
+	 * Uploads the product's photos that are not on R2 yet. Photos already uploaded are skipped, so an
 	 * hourly sync uploads only new photos. A failure is reported and the sync goes on.
 	 *
 	 * @param WC_Product $product Product whose photos to upload.
 	 */
-	private function sync_cloudflare( $product ) {
-		if ( ! GOCNHAKIM_IG_Cloudflare::enabled( $this->settings ) ) {
+	private function sync_r2( $product ) {
+		if ( ! GOCNHAKIM_IG_R2::enabled( $this->settings ) ) {
 			return;
 		}
 
 		$ids = array_merge( array( $product->get_image_id() ), $product->get_gallery_image_ids() );
 		foreach ( array_unique( array_filter( array_map( 'intval', $ids ) ) ) as $attachment_id ) {
-			$result = GOCNHAKIM_IG_Cloudflare::ensure_uploaded( $attachment_id, $this->settings );
+			$result = GOCNHAKIM_IG_R2::ensure_uploaded( $attachment_id, $this->settings );
 			if ( is_wp_error( $result ) ) {
 				$this->report['errors'][] = sprintf(
 					/* translators: 1: product name, 2: error message */
-					__( 'Cloudflare upload failed for %1$s: %2$s', 'gocnhakim-instagram-sync' ),
+					__( 'R2 upload failed for %1$s: %2$s', 'gocnhakim-instagram-sync' ),
 					$product->get_name(),
 					$result->get_error_message()
 				);

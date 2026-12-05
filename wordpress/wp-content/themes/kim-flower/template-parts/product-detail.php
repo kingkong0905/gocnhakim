@@ -46,13 +46,13 @@ $avatar = get_theme_mod( 'kf_avatar' );
 			<?php endif; ?>
 
 			<div class="mt-auto pt-6">
-				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' w-full' ); ?>">
+				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
 					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 				</a>
 				<?php $call = kf_phone_link(); ?>
 				<?php if ( $call ) : ?>
-					<a href="<?php echo esc_url( $call ); ?>" class="<?php echo esc_attr( KF_BTN_SECONDARY . ' mt-2 w-full' ); ?>">
+					<a href="<?php echo esc_url( $call ); ?>" class="<?php echo esc_attr( KF_BTN_SECONDARY . ' kf-cta mt-2 w-full' ); ?>">
 						<?php echo kf_icon( 'phone' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 						<?php echo esc_html( kf_text( 'kf_label_call' ) ); ?>
 					</a>

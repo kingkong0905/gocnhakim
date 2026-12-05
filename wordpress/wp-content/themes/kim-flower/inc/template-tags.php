@@ -227,7 +227,7 @@ function kf_product_card( $product, $compact = false ) {
 				<?php if ( $price ) : ?>
 					<p class="text-sm font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
 				<?php endif; ?>
-				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' mt-2 w-full' ); ?>">
+				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta mt-2 w-full' ); ?>">
 					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 				</a>

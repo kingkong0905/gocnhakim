@@ -9,6 +9,8 @@
  */
 
 get_header();
+get_template_part( 'template-parts/profile' );
+get_template_part( 'template-parts/tabs', null, array( 'active' => 'blog' ) );
 
 while ( have_posts() ) :
 	the_post();

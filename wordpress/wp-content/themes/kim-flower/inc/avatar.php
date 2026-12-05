@@ -28,3 +28,31 @@ function kim_flower_avatar_fallback( $value ) {
 	return $url ? $url : '';
 }
 add_filter( 'theme_mod_kf_avatar', 'kim_flower_avatar_fallback' );
+
+/**
+ * Profile photo as an image tag. When the photo comes from the media library, WordPress offers its smaller sizes,
+ * so a phone downloads a small copy.
+ *
+ * @param string $class Classes.
+ * @param string $sizes Sizes attribute.
+ * @param string $alt   Alt text.
+ * @param bool   $first Whether this is the first photo on the page (loaded first).
+ * @return string
+ */
+function kf_avatar_img( $class, $sizes, $alt, $first = false ) {
+	$url           = get_theme_mod( 'kf_avatar' );
+	$attachment_id = (int) get_option( 'gocnhakim_ig_avatar_id', 0 );
+	if ( $attachment_id > 0 && $url && wp_get_attachment_url( $attachment_id ) === $url ) {
+		$attr = array(
+			'class'   => $class,
+			'alt'     => $alt,
+			'sizes'   => $sizes,
+			'loading' => $first ? 'eager' : 'lazy',
+		);
+		if ( $first ) {
+			$attr['fetchpriority'] = 'high';
+		}
+		return wp_get_attachment_image( $attachment_id, 'medium', false, $attr );
+	}
+	return '<img alt="' . esc_attr( $alt ) . '" class="' . esc_attr( $class ) . '" src="' . esc_url( (string) $url ) . '">';
+}

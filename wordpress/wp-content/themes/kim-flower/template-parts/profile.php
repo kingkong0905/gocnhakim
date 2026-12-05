@@ -11,7 +11,7 @@ $count  = class_exists( 'WooCommerce' ) ? (int) wp_count_posts( 'product' )->pub
 <section class="flex items-center gap-6 py-8 sm:gap-16 sm:px-10">
 	<div class="shrink-0 rounded-full bg-linear-to-tr from-primary to-accent p-[3px]">
 		<?php if ( $avatar ) : ?>
-			<img alt="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>" class="size-20 rounded-full border-4 border-background object-cover sm:size-36" src="<?php echo esc_url( $avatar ); ?>">
+			<?php echo kf_avatar_img( 'size-20 rounded-full border-4 border-background object-cover sm:size-36', '(min-width: 640px) 144px, 80px', get_bloginfo( 'name' ), true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 		<?php else : ?>
 			<span class="flex size-20 items-center justify-center rounded-full border-4 border-background bg-muted font-display text-3xl text-primary sm:size-36"><?php echo esc_html( kf_initials() ); ?></span>
 		<?php endif; ?>

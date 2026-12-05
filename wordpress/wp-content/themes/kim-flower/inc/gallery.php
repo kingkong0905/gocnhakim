@@ -32,7 +32,7 @@ function kf_product_gallery( $product ) {
 
 	if ( count( $ids ) < 2 ) {
 		echo '<div class="aspect-square">';
-		kf_product_image( $product->get_id(), 'large', $name, 'aspect-square size-full object-cover' );
+		kf_product_image( $product->get_id(), 'large', $name, 'aspect-square size-full object-cover', '(min-width: 640px) 50vw, 100vw' );
 		echo '</div>';
 		return;
 	}
@@ -44,7 +44,7 @@ function kf_product_gallery( $product ) {
 				$alt = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
 				?>
 				<div class="kf-gallery-slide">
-					<?php echo wp_get_attachment_image( $image_id, 'large', false, array( 'alt' => '' !== $alt ? $alt : $name ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup. ?>
+					<?php echo wp_get_attachment_image( $image_id, 'large', false, array( 'alt' => '' !== $alt ? $alt : $name, 'sizes' => '(min-width: 640px) 50vw, 100vw' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup. ?>
 				</div>
 			<?php endforeach; ?>
 		</div>
@@ -70,7 +70,7 @@ function kim_flower_gallery_assets() {
 		'kim-flower-gallery',
 		get_theme_file_uri( 'assets/js/kim-flower-gallery.js' ),
 		array(),
-		KIM_FLOWER_VERSION,
+		kim_flower_asset_version( 'assets/js/kim-flower-gallery.js' ),
 		true
 	);
 }

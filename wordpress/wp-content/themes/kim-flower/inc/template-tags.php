@@ -216,9 +216,16 @@ function kf_initials() {
  * @param string $alt        Alt text.
  * @param string $class      Image classes.
  */
-function kf_product_image( $product_id, $size, $alt, $class ) {
+function kf_product_image( $product_id, $size, $alt, $class, $sizes = '' ) {
 	if ( has_post_thumbnail( $product_id ) ) {
-		echo get_the_post_thumbnail( $product_id, $size, array( 'class' => $class, 'alt' => $alt ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup.
+		$kf_attr = array(
+				'class' => $class,
+				'alt'   => $alt,
+			);
+			if ( '' !== $sizes ) {
+				$kf_attr['sizes'] = $sizes;
+			}
+			echo get_the_post_thumbnail( $product_id, $size, $kf_attr ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup.
 		return;
 	}
 	echo '<div class="flex size-full items-center justify-center bg-muted text-primary/40">' . kf_icon( 'flower2', 'size-12' ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup.
@@ -262,7 +269,7 @@ function kf_product_card( $product, $compact = false ) {
 	?>
 	<article class="min-w-0">
 		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( kf_card_url( $product ) ); ?>">
-			<?php kf_product_image( $id, 'large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105' ); ?>
+			<?php kf_product_image( $id, 'large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105', '(min-width: 640px) 33vw, 50vw' ); ?>
 		</a>
 		<div class="p-2">
 			<p class="truncate text-sm font-semibold"><?php echo esc_html( $name ); ?></p>

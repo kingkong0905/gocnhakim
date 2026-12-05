@@ -33,7 +33,7 @@ $avatar = get_theme_mod( 'kf_avatar' );
 		<div class="flex flex-col p-5">
 			<div class="flex items-center gap-3 border-b border-border pb-3">
 				<?php if ( $avatar ) : ?>
-					<img alt="" class="size-8 rounded-full object-cover" src="<?php echo esc_url( $avatar ); ?>">
+					<?php echo kf_avatar_img( 'size-8 rounded-full object-cover', '32px', '' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 				<?php else : ?>
 					<span class="flex size-8 items-center justify-center rounded-full bg-muted text-xs font-semibold text-primary"><?php echo esc_html( kf_initials() ); ?></span>
 				<?php endif; ?>

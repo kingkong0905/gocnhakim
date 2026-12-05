@@ -54,7 +54,7 @@ function kim_flower_load_more_assets() {
 		'kim-flower-load-more',
 		get_theme_file_uri( 'assets/js/kim-flower-load-more.js' ),
 		array(),
-		KIM_FLOWER_VERSION,
+		kim_flower_asset_version( 'assets/js/kim-flower-load-more.js' ),
 		true
 	);
 }

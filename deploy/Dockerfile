@@ -27,6 +27,9 @@ RUN echo "${WOOCOMMERCE_SHA256}  /tmp/woocommerce.zip" | sha256sum -c - \
 COPY gocnhakim-entrypoint.sh /usr/local/bin/gocnhakim-entrypoint.sh
 RUN chmod +x /usr/local/bin/gocnhakim-entrypoint.sh
 
+# Apache cache lifetimes and compression for the theme and the uploads (see gocnhakim-cache.conf).
+COPY gocnhakim-cache.conf /etc/apache2/conf-enabled/gocnhakim-cache.conf
+
 # Changes the site address from inside the container: php /usr/local/bin/update-domain.php --dry-run
 COPY tools/update-domain.php /usr/local/bin/update-domain.php
 

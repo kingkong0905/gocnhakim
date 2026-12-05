@@ -37,6 +37,7 @@ while ( have_posts() ) :
 				'large',
 				array(
 					'class'         => 'aspect-[4/3] w-full object-cover sm:aspect-[3/2]',
+					'sizes'         => '(min-width: 768px) 768px, 100vw',
 					'alt'           => '' !== $kf_thumb_alt ? $kf_thumb_alt : get_the_title(),
 					'loading'       => 'eager',
 					'fetchpriority' => 'high',

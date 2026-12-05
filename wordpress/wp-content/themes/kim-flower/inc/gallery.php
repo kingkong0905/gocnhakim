@@ -31,8 +31,9 @@ function kf_product_gallery( $product ) {
 	$name = $product->get_name();
 
 	if ( count( $ids ) < 2 ) {
-		echo '<div class="aspect-square">';
-		kf_product_image( $product->get_id(), 'large', $name, 'aspect-square size-full object-cover', '(min-width: 640px) 50vw, 100vw' );
+		// The whole photo is shown (object-contain), so a tall photo is not cut off.
+		echo '<div class="aspect-square bg-muted">';
+		kf_product_image( $product->get_id(), 'large', $name, 'size-full kf-photo-contain', '(min-width: 640px) 50vw, 100vw' );
 		echo '</div>';
 		return;
 	}

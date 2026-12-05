@@ -91,6 +91,13 @@ class GOCNHAKIM_IG_R2_Admin {
 							</td>
 						</tr>
 					<?php endif; ?>
+					<?php $kf_last_error = GOCNHAKIM_IG_R2::last_error(); ?>
+					<?php if ( ! empty( $kf_last_error['message'] ) ) : ?>
+						<tr>
+							<th scope="row"><?php esc_html_e( 'Last upload error', 'gocnhakim-instagram-sync' ); ?></th>
+							<td style="color: #b32d2e;"><?php echo esc_html( $kf_last_error['message'] ); ?></td>
+						</tr>
+					<?php endif; ?>
 				</tbody>
 			</table>
 

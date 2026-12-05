@@ -432,10 +432,24 @@ check( 'S11 wp_get_attachment_url serves the R2 public URL (' . $r2_url . ')', 0
 $src = wp_get_attachment_image_src( $img, 'large' );
 check( 'S11 image src is the R2 URL', is_array( $src ) && 0 === strpos( $src[0], 'https://images.test.example/uploads/' ) );
 $srcset = (string) wp_get_attachment_image_srcset( $img, 'large' );
-check( 'S11 srcset uses the R2 URLs', false !== strpos( $srcset, 'https://images.test.example/uploads/' ) && false === strpos( $srcset, 'localhost' ) );
+check( 'S11 srcset, when WordPress makes one, uses the R2 URLs', '' === $srcset || ( false !== strpos( $srcset, 'https://images.test.example/uploads/' ) && false === strpos( $srcset, 'localhost' ) ) );
 $before = (int) $GLOBALS['apify']['r2_puts'];
 $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S11 a second sync uploads nothing again', $before === (int) $GLOBALS['apify']['r2_puts'] && 'ok' === $report['status'] );
+
+// Every size WordPress made is uploaded too, not only the original. The test photos are 1 pixel, so a size is added by hand.
+$meta_before = wp_get_attachment_metadata( $img );
+$original    = get_attached_file( $img );
+$size_file   = pathinfo( $original, PATHINFO_FILENAME ) . '-150x150.' . pathinfo( $original, PATHINFO_EXTENSION );
+copy( $original, dirname( $original ) . '/' . $size_file );
+$meta_sized         = $meta_before;
+$meta_sized['sizes'] = array( 'thumbnail' => array( 'file' => $size_file, 'width' => 150, 'height' => 150, 'mime-type' => 'image/png' ) );
+wp_update_attachment_metadata( $img, $meta_sized );
+$puts_before_sizes = (int) $GLOBALS['apify']['r2_puts'];
+$sized_result      = GOCNHAKIM_IG_R2::upload_attachment( $img, GOCNHAKIM_IG_Settings::get() );
+check( 'S11 the original and each size are uploaded (2 files)', true === $sized_result && 2 === (int) $GLOBALS['apify']['r2_puts'] - $puts_before_sizes );
+wp_update_attachment_metadata( $img, $meta_before );
+@unlink( dirname( $original ) . '/' . $size_file );
 
 // Resync: every product photo is queued again and uploaded in the background batch.
 $puts_before_resync = (int) $GLOBALS['apify']['r2_puts'];
@@ -450,6 +464,23 @@ save_settings( array( 'r2_enabled' => 0 ) );
 check( 'S11 with R2 off, the WordPress copy is served', false === strpos( wp_get_attachment_url( $img ), 'images.test.example' ) );
 save_settings( array( 'r2_enabled' => 1 ) );
 check( 'S11 with R2 on again, the R2 URL is served', 0 === strpos( wp_get_attachment_url( $img ), 'https://images.test.example/uploads/' ) );
+
+echo '--- Scenario 11b: saving a product uploads its photo to R2 straight away ---' . PHP_EOL;
+$p_b   = product_for( '1002' );
+$img_b = $p_b->get_image_id();
+delete_post_meta( $img_b, '_r2_uploaded' );
+$p_b->save();
+GOCNHAKIM_IG_R2::upload_queued_post_images();
+check( 'S11b saving the product uploads its photo (flag set)', '1' === (string) get_post_meta( $img_b, '_r2_uploaded', true ) );
+
+echo '--- Scenario 11c: a blog post thumbnail is uploaded when the post is saved ---' . PHP_EOL;
+$thumb_img = product_for( '1003' )->get_image_id();
+delete_post_meta( $thumb_img, '_r2_uploaded' );
+$post_id = wp_insert_post( array( 'post_title' => 'Bài thử R2', 'post_status' => 'publish', 'post_type' => 'post', 'post_content' => 'Nội dung thử' ) );
+set_post_thumbnail( $post_id, $thumb_img ); // The block editor sets the featured image after the post is saved.
+GOCNHAKIM_IG_R2::upload_queued_post_images();
+check( 'S11c the featured image set after saving is uploaded to R2', '1' === (string) get_post_meta( $thumb_img, '_r2_uploaded', true ) );
+wp_delete_post( $post_id, true );
 
 echo '--- Scenario 12: Gemini writes the URL of new products ---' . PHP_EOL;
 check( 'S12 Gemini called once per new product (3)', 3 === count( $GLOBALS['apify']['gemini_calls'] ) );

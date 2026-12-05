@@ -20,6 +20,7 @@ class GOCNHAKIM_IG_R2 {
 	const RESULT_OPTION = 'gocnhakim_r2_resync_result';
 	const BATCH_HOOK    = 'gocnhakim_r2_resync_batch';
 	const BATCH_SIZE    = 10;
+	const LAST_ERROR_OPTION = 'gocnhakim_r2_last_error';
 
 	/**
 	 * Hooks that serve the R2 URL when R2 is enabled, and the background resync.
@@ -29,6 +30,12 @@ class GOCNHAKIM_IG_R2 {
 		add_filter( 'wp_get_attachment_image_src', array( __CLASS__, 'filter_image_src' ), 10, 2 );
 		add_filter( 'wp_calculate_image_srcset', array( __CLASS__, 'filter_srcset' ), 10, 5 );
 		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_batch' ) );
+		// Saving a product or a blog post uploads its photos at the end of the request. The block editor sets the
+		// featured image after the post is saved, so the end of the request is the first point where it is known.
+		add_action( 'woocommerce_new_product', array( __CLASS__, 'queue_post_images' ) );
+		add_action( 'woocommerce_update_product', array( __CLASS__, 'queue_post_images' ) );
+		add_action( 'save_post_post', array( __CLASS__, 'queue_post_images' ) );
+		add_action( 'shutdown', array( __CLASS__, 'upload_queued_post_images' ) );
 	}
 
 	/**
@@ -366,6 +373,104 @@ class GOCNHAKIM_IG_R2 {
 			foreach ( $product->get_gallery_image_ids() as $gallery_id ) {
 				$ids[] = (int) $gallery_id;
 			}
+		}
+		return array_values( array_unique( array_filter( $ids ) ) );
+	}
+
+	/**
+	 * Products and posts saved in this request. Their photos are uploaded by upload_queued_post_images().
+	 *
+	 * @var int[]
+	 */
+	private static $queued_posts = array();
+
+	/**
+	 * Remembers a saved product or post for the end of the request.
+	 *
+	 * @param int $post_id Product or post ID.
+	 */
+	public static function queue_post_images( $post_id ) {
+		$post_id = (int) $post_id;
+		if ( $post_id > 0 && ! in_array( $post_id, self::$queued_posts, true ) ) {
+			self::$queued_posts[] = $post_id;
+		}
+	}
+
+	/**
+	 * Uploads the photos of the products and posts saved in this request. Runs on shutdown.
+	 */
+	public static function upload_queued_post_images() {
+		$ids                = self::$queued_posts;
+		self::$queued_posts = array();
+		foreach ( $ids as $post_id ) {
+			self::upload_post_images( $post_id );
+		}
+	}
+
+	/**
+	 * Uploads the photos of a product or blog post when it is saved, so they are on R2 straight away.
+	 *
+	 * @param int $post_id Product or post ID.
+	 */
+	public static function upload_post_images( $post_id ) {
+		$post_id = (int) $post_id;
+		if ( $post_id <= 0 || wp_is_post_revision( $post_id ) || wp_is_post_autosave( $post_id ) ) {
+			return;
+		}
+
+		$settings = GOCNHAKIM_IG_Settings::get();
+		if ( ! self::enabled( $settings ) ) {
+			return;
+		}
+
+		$failed = false;
+		foreach ( self::attachments_of( $post_id ) as $attachment_id ) {
+			$result = self::ensure_uploaded( $attachment_id, $settings );
+			if ( is_wp_error( $result ) ) {
+				$failed = true;
+				update_option(
+					self::LAST_ERROR_OPTION,
+					array(
+						'time'    => time(),
+						'message' => get_the_title( $post_id ) . ': ' . $result->get_error_message(),
+					),
+					false
+				);
+			}
+		}
+		if ( ! $failed ) {
+			delete_option( self::LAST_ERROR_OPTION );
+		}
+	}
+
+	/**
+	 * Last failed upload when a product or post was saved, or an empty array.
+	 *
+	 * @return array{time?:int,message?:string}
+	 */
+	public static function last_error() {
+		$error = get_option( self::LAST_ERROR_OPTION, array() );
+		return is_array( $error ) ? $error : array();
+	}
+
+	/**
+	 * The photos of a product (main and gallery) or of a blog post (featured image).
+	 *
+	 * @param int $post_id Product or post ID.
+	 * @return int[]
+	 */
+	private static function attachments_of( $post_id ) {
+		$ids = array();
+		if ( 'product' === get_post_type( $post_id ) ) {
+			$product = function_exists( 'wc_get_product' ) ? wc_get_product( $post_id ) : null;
+			if ( $product ) {
+				$ids[] = (int) $product->get_image_id();
+				foreach ( $product->get_gallery_image_ids() as $gallery_id ) {
+					$ids[] = (int) $gallery_id;
+				}
+			}
+		} else {
+			$ids[] = (int) get_post_thumbnail_id( $post_id );
 		}
 		return array_values( array_unique( array_filter( $ids ) ) );
 	}

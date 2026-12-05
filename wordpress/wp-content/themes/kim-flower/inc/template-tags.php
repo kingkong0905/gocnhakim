@@ -34,7 +34,7 @@ function kf_text_defaults() {
 		'kf_label_followers'   => 'người theo dõi',
 		'kf_label_buy'         => 'Mua ngay',
 		'kf_label_call'        => 'Gọi',
-		'kf_label_order_hint'  => 'Chọn Mua ngay để đặt hoa',
+		'kf_label_order_hint'  => 'Chọn Mua ngay hoặc Gọi để đặt hoa',
 		'kf_label_contact'     => 'Liên hệ',
 		'kf_label_description' => 'Mô tả',
 		'kf_label_view'        => 'Xem bó hoa này',

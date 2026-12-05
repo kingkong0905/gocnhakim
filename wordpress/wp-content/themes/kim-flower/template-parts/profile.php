@@ -19,7 +19,8 @@ $count  = class_exists( 'WooCommerce' ) ? (int) wp_count_posts( 'product' )->pub
 
 	<div class="min-w-0">
 		<div class="flex flex-wrap items-center gap-3">
-			<h1 class="text-xl"><?php echo esc_html( kf_handle() ); ?></h1>
+			<?php $kf_handle_tag = is_front_page() || is_home() ? 'h1' : 'p'; ?>
+			<<?php echo esc_attr( $kf_handle_tag ); ?> class="text-xl"><?php echo esc_html( kf_handle() ); ?></<?php echo esc_attr( $kf_handle_tag ); ?>>
 			<a class="inline-flex items-center justify-center rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80" href="<?php echo esc_url( kf_profile_url() ); ?>" rel="noopener noreferrer" target="_blank"><?php echo esc_html( kf_text( 'kf_label_message' ) ); ?></a>
 			<?php $call = kf_phone_link(); ?>
 			<?php if ( $call ) : ?>

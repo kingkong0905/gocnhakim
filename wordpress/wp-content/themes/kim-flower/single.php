@@ -30,7 +30,19 @@ while ( have_posts() ) :
 		</header>
 
 		<?php if ( has_post_thumbnail() ) : ?>
-			<?php the_post_thumbnail( 'large', array( 'class' => 'aspect-[4/3] w-full object-cover sm:aspect-[3/2]' ) ); ?>
+			<?php
+			$kf_thumb_id  = get_post_thumbnail_id();
+			$kf_thumb_alt = $kf_thumb_id ? (string) get_post_meta( $kf_thumb_id, '_wp_attachment_image_alt', true ) : '';
+			the_post_thumbnail(
+				'large',
+				array(
+					'class'         => 'aspect-[4/3] w-full object-cover sm:aspect-[3/2]',
+					'alt'           => '' !== $kf_thumb_alt ? $kf_thumb_alt : get_the_title(),
+					'loading'       => 'eager',
+					'fetchpriority' => 'high',
+				)
+			);
+			?>
 		<?php endif; ?>
 
 		<div class="mx-auto max-w-2xl py-8">

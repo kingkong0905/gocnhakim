@@ -112,19 +112,26 @@ function kf_phone_link() {
 }
 
 /**
- * URL of the shop page: the static front page, or the home page as a fallback.
+ * URL of the shop page: the static front page, or the home page as a fallback. get_permalink() returns false when the
+ * page was deleted, and an empty link would reload the current page, so the fallback is used then too.
  */
 function kf_shop_url() {
 	$front = (int) get_option( 'page_on_front' );
-	return $front ? get_permalink( $front ) : home_url( '/' );
+	$url   = $front ? get_permalink( $front ) : '';
+	return $url ? $url : home_url( '/' );
 }
 
 /**
- * URL of the blog page: the posts page, or /posts/ as a fallback.
+ * URL of the blog page: the posts page. When it is missing (not set, or deleted), the home page is used if it lists
+ * the posts, otherwise /posts/.
  */
 function kf_blog_url() {
 	$posts_page = (int) get_option( 'page_for_posts' );
-	return $posts_page ? get_permalink( $posts_page ) : home_url( '/posts/' );
+	$url        = $posts_page ? get_permalink( $posts_page ) : '';
+	if ( $url ) {
+		return $url;
+	}
+	return 'posts' === get_option( 'show_on_front' ) ? home_url( '/' ) : home_url( '/posts/' );
 }
 
 /**

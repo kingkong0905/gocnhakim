@@ -39,6 +39,14 @@ services:
     volumes:
       # Uploads live in a named volume so they survive new image builds.
       - uploads:/var/www/html/wp-content/uploads
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=gocnhakim_default
+      - traefik.http.routers.gocnhakim.rule=Host(`gocnhakim.com`) || Host(`www.gocnhakim.com`)
+      - traefik.http.routers.gocnhakim.entrypoints=websecure
+      - traefik.http.routers.gocnhakim.tls=true
+      - traefik.http.routers.gocnhakim.tls.certresolver=letsencrypt
+      - traefik.http.services.gocnhakim.loadbalancer.server.port=80
 
 volumes:
   db_data:

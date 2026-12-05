@@ -57,6 +57,13 @@ $avatar = get_theme_mod( 'kf_avatar' );
 						<?php echo esc_html( kf_text( 'kf_label_call' ) ); ?>
 					</a>
 				<?php endif; ?>
+				<?php $zalo = kf_zalo_link(); ?>
+				<?php if ( $zalo ) : ?>
+					<a href="<?php echo esc_url( $zalo ); ?>" target="_blank" rel="noopener noreferrer" class="<?php echo esc_attr( KF_BTN_SECONDARY . ' mt-2 w-full' ); ?>">
+						<?php echo kf_icon( 'message-circle' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+						<?php echo esc_html( kf_text( 'kf_label_zalo' ) ); ?>
+					</a>
+				<?php endif; ?>
 				<p class="mt-2 text-center text-xs text-muted-foreground"><?php echo esc_html( kf_text( 'kf_label_order_hint' ) ); ?></p>
 			</div>
 		</div>

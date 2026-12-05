@@ -34,6 +34,7 @@ function kf_text_defaults() {
 		'kf_label_followers'   => 'người theo dõi',
 		'kf_label_buy'         => 'Mua ngay',
 		'kf_label_call'        => 'Gọi',
+		'kf_label_zalo'        => 'Zalo',
 		'kf_label_order_hint'  => 'Chọn Mua ngay hoặc Gọi để đặt hoa',
 		'kf_label_contact'     => 'Liên hệ',
 		'kf_label_description' => 'Mô tả',
@@ -109,6 +110,16 @@ function kf_followers() {
 function kf_phone_link() {
 	$digits = preg_replace( '/[^0-9+]/', '', kf_text( 'kf_phone' ) );
 	return preg_match( '/[0-9]/', $digits ) ? 'tel:' . $digits : '';
+}
+
+/**
+ * Link for the Zalo button: zalo.me with the digits of the same phone number (Appearance > Customize).
+ *
+ * @return string Empty when no number is set.
+ */
+function kf_zalo_link() {
+	$digits = preg_replace( '/[^0-9]/', '', kf_text( 'kf_phone' ) );
+	return '' !== $digits ? 'https://zalo.me/' . $digits : '';
 }
 
 /**

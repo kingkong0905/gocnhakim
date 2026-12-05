@@ -32,6 +32,7 @@ function kim_flower_customizer_fields() {
 			'kf_label_followers'   => __( 'Follower count, text after the number', 'kim-flower' ),
 			'kf_label_buy'         => __( 'Buy button', 'kim-flower' ),
 			'kf_label_call'        => __( 'Call button', 'kim-flower' ),
+			'kf_label_zalo'        => __( 'Zalo button', 'kim-flower' ),
 			'kf_label_order_hint'  => __( 'Text under the buy button on the product page', 'kim-flower' ),
 			'kf_label_contact'     => __( 'Price text when a product has no price', 'kim-flower' ),
 			'kf_label_description' => __( 'Heading above the product description', 'kim-flower' ),

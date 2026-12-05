@@ -30,9 +30,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      # Production uses port 80. Local runs set WP_HTTP_PORT, for example 8080.
-      - "${WP_HTTP_PORT:-80}:80"
     environment:
       WORDPRESS_DB_HOST: db
       WORDPRESS_DB_USER: wordpress

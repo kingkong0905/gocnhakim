@@ -17,9 +17,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 function kim_flower_customizer_fields() {
 	return array(
 		'kim_flower_profile' => array(
-			'kf_instagram_handle'  => __( 'Instagram handle', 'kim-flower' ),
+			'kf_instagram_handle'  => __( 'Instagram handle (empty = username from WooCommerce > Instagram Sync)', 'kim-flower' ),
 			'kf_instagram_url'     => __( 'Instagram profile URL (used by the message and buy buttons)', 'kim-flower' ),
-			'kf_tagline'           => __( 'Tagline, first line', 'kim-flower' ),
+			'kf_tagline'           => __( 'Tagline, first line (set it here: Appearance > Customize > Shop profile)', 'kim-flower' ),
 			'kf_tagline_secondary' => __( 'Tagline, second line', 'kim-flower' ),
 			'kf_followers'         => __( 'Follower count shown on the shop (text, for example 2.4k)', 'kim-flower' ),
 		),

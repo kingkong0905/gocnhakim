@@ -1,8 +1,9 @@
 <?php
 /**
- * Google Gemini: writes a product URL slug from the product photo and the Instagram caption.
+ * Google Gemini: writes a product's URL slug, SEO title, meta description and image alt text from its photo and
+ * the Instagram caption.
  *
- * Used only for products the sync creates. An existing product keeps its URL, so links to it do not change.
+ * Used for products the sync creates, and by the "Update URLs and SEO" button on the Gemini page.
  *
  * @package gocnhakim_instagram_sync
  */
@@ -22,7 +23,7 @@ class GOCNHAKIM_IG_Gemini {
 	 * @return bool
 	 */
 	public static function enabled( array $settings ) {
-		return ! empty( $settings['gemini_enabled'] ) && '' !== $settings['gemini_api_key'];
+		return ! empty( $settings['gemini_enabled'] ) && '' !== $settings['gemini_api_key'] && '' !== $settings['gemini_model'];
 	}
 
 	/**
@@ -60,15 +61,15 @@ class GOCNHAKIM_IG_Gemini {
 	}
 
 	/**
-	 * Slug for a product, for example "hoa-huong-duong-vang-200k". Empty string when the model returns nothing usable.
+	 * URL slug, SEO title, meta description and image alt text for one product.
 	 *
-	 * @param int    $image_id   Attachment ID of the product photo, or 0.
-	 * @param string $caption    Instagram caption.
-	 * @param string $title      Product name from the caption.
-	 * @param array  $settings   Plugin settings.
-	 * @return string|WP_Error
+	 * @param int    $image_id Attachment ID of the product photo, or 0.
+	 * @param string $caption  Instagram caption (or the product description).
+	 * @param string $title    Product name.
+	 * @param array  $settings Plugin settings.
+	 * @return array|WP_Error Keys: slug, seo_title, seo_description, alt_text. Empty strings for fields the model left out.
 	 */
-	public static function product_slug( $image_id, $caption, $title, array $settings ) {
+	public static function product_content( $image_id, $caption, $title, array $settings ) {
 		$model = (string) $settings['gemini_model'];
 		if ( '' === $model ) {
 			return new WP_Error( 'gocnhakim_gemini_model', __( 'Choose a Gemini model on the Gemini Product URLs page.', 'gocnhakim-instagram-sync' ) );
@@ -76,10 +77,13 @@ class GOCNHAKIM_IG_Gemini {
 
 		$parts = array(
 			array(
-				'text' => "Write a URL slug for this flower shop product page.\n"
-					. "Look at the photo and read the Instagram caption. Use the flowers and colours you see in the photo.\n"
-					. "Rules: lowercase ASCII letters, digits and hyphens only; 3 to 6 words; no store name; no price; no accents.\n"
-					. "Reply with JSON only, like {\"slug\": \"bo-hong-do-nhung\"}.\n\n"
+				'text' => "Write search-friendly content for this flower shop product page. The shop sells flowers in Vietnam.\n"
+					. "Look at the photo and read the Instagram caption. Describe the flowers and colours you see.\n\n"
+					. "Reply with JSON only, with these keys:\n"
+					. "- slug: URL slug, lowercase ASCII letters, digits and hyphens only, 3 to 6 words, no accents, no store name, no price.\n"
+					. "- seo_title: page title in Vietnamese with accents, at most 60 characters, starting with the product name.\n"
+					. "- seo_description: meta description in Vietnamese with accents, at most 155 characters, describing the bouquet and how to order.\n"
+					. "- alt_text: short description of the photo in Vietnamese, at most 125 characters.\n\n"
 					. "Product name: " . $title . "\nCaption:\n" . $caption,
 			),
 		);
@@ -115,10 +119,36 @@ class GOCNHAKIM_IG_Gemini {
 
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) || ! is_array( $body ) ) {
-			return new WP_Error( 'gocnhakim_gemini_request', self::error_message( $body, __( 'Gemini did not return a slug.', 'gocnhakim-instagram-sync' ) ) );
+			return new WP_Error( 'gocnhakim_gemini_request', self::error_message( $body, __( 'Gemini did not return content.', 'gocnhakim-instagram-sync' ) ) );
 		}
 
-		return self::slug_from_reply( $body );
+		return self::content_from_reply( $body );
+	}
+
+	/**
+	 * Saves Gemini's content on a product: the URL slug, the SEO title and meta description, and the alt text of the
+	 * product photo. Fields that Gemini left empty are not changed.
+	 *
+	 * @param WC_Product $product Product.
+	 * @param array      $content From product_content().
+	 */
+	public static function store( $product, array $content ) {
+		if ( '' !== $content['slug'] ) {
+			$product->set_slug( $content['slug'] );
+			$product->update_meta_data( '_gemini_slug', $content['slug'] );
+		}
+		if ( '' !== $content['seo_title'] ) {
+			$product->update_meta_data( '_kf_seo_title', $content['seo_title'] );
+		}
+		if ( '' !== $content['seo_description'] ) {
+			$product->update_meta_data( '_kf_seo_description', $content['seo_description'] );
+		}
+		$product->save();
+
+		$image_id = $product->get_image_id();
+		if ( $image_id && '' !== $content['alt_text'] ) {
+			update_post_meta( $image_id, '_wp_attachment_image_alt', $content['alt_text'] );
+		}
 	}
 
 	/**
@@ -163,12 +193,12 @@ class GOCNHAKIM_IG_Gemini {
 	}
 
 	/**
-	 * Reads the slug from the model's reply: JSON with a slug field, or plain text.
+	 * Reads the JSON reply: slug, seo_title, seo_description and alt_text. Each field is cleaned to its limit.
 	 *
 	 * @param array $body Decoded generateContent response.
-	 * @return string Slug, or '' when there is none.
+	 * @return array
 	 */
-	private static function slug_from_reply( array $body ) {
+	private static function content_from_reply( array $body ) {
 		$text = '';
 		if ( ! empty( $body['candidates'][0]['content']['parts'] ) && is_array( $body['candidates'][0]['content']['parts'] ) ) {
 			foreach ( $body['candidates'][0]['content']['parts'] as $part ) {
@@ -179,11 +209,29 @@ class GOCNHAKIM_IG_Gemini {
 		}
 
 		$decoded = json_decode( $text, true );
-		$raw     = is_array( $decoded ) && isset( $decoded['slug'] ) ? (string) $decoded['slug'] : trim( $text );
+		if ( ! is_array( $decoded ) ) {
+			$decoded = array( 'slug' => trim( $text ) );
+		}
 
-		$slug = strtolower( trim( preg_replace( '/[^A-Za-z0-9\s-]+/', '', $raw ) ) );
-		$slug = trim( preg_replace( '/[\s-]+/', '-', $slug ), '-' );
-		return substr( $slug, 0, 60 );
+		$slug = strtolower( trim( preg_replace( '/[^A-Za-z0-9\s-]+/', '', (string) ( $decoded['slug'] ?? '' ) ) ) );
+		$slug = substr( trim( preg_replace( '/[\s-]+/', '-', $slug ), '-' ), 0, 60 );
+
+		return array(
+			'slug'            => $slug,
+			'seo_title'       => self::clean_text( $decoded['seo_title'] ?? '', 60 ),
+			'seo_description' => self::clean_text( $decoded['seo_description'] ?? '', 155 ),
+			'alt_text'        => self::clean_text( $decoded['alt_text'] ?? '', 125 ),
+		);
+	}
+
+	/**
+	 * @param mixed $value Text from the model.
+	 * @param int   $limit Maximum characters.
+	 * @return string
+	 */
+	private static function clean_text( $value, $limit ) {
+		$text = is_string( $value ) ? trim( wp_strip_all_tags( $value ) ) : '';
+		return mb_substr( preg_replace( '/\s+/u', ' ', $text ), 0, $limit );
 	}
 
 	/**

@@ -279,7 +279,7 @@ $a->set_regular_price( '999000' );
 $a->save();
 $report = run_sync();
 $a     = product_for( '1001' );
-check( 'S4 owner price 999000 kept', $a && '999000' === $a->get_regular_price() );
+check( 'S4 the caption price replaces a manual price (400000)', $a && '400000' === $a->get_regular_price() );
 
 echo '--- Scenario 5: B comes back on Instagram, it is published again ---' . PHP_EOL;
 $GLOBALS['ig']['pages'] = single_page( array( $post_a, $post_b, $post_c ) );

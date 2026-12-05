@@ -17,6 +17,7 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'add_menu' ) );
 		add_action( 'admin_post_gocnhakim_gemini_save', array( __CLASS__, 'handle_save' ) );
 		add_action( 'admin_post_gocnhakim_gemini_models', array( __CLASS__, 'handle_models' ) );
+		add_action( 'admin_post_gocnhakim_gemini_refresh', array( __CLASS__, 'handle_refresh' ) );
 	}
 
 	public static function add_menu() {
@@ -47,8 +48,8 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Gemini Product URLs', 'gocnhakim-instagram-sync' ); ?></h1>
-			<p><?php esc_html_e( 'When this is on, each new product gets a URL made from its photo and Instagram caption, for example /product/hoa-huong-duong-vang/. Products that already exist keep their URL, so existing links do not change.', 'gocnhakim-instagram-sync' ); ?></p>
-			<p><?php esc_html_e( 'Get an API key from Google AI Studio (aistudio.google.com) and paste it below. Each new product sends its photo and caption to Google.', 'gocnhakim-instagram-sync' ); ?></p>
+			<p><?php esc_html_e( 'When this is on, each new product gets a URL made from its photo and Instagram caption, for example /product/hoa-huong-duong-vang/. The sync keeps the URL of existing products, so links do not change, unless you use the update button below.', 'gocnhakim-instagram-sync' ); ?></p>
+			<p><?php esc_html_e( 'Get an API key from Google AI Studio (aistudio.google.com) and paste it below. Each product sends its photo and caption to Google.', 'gocnhakim-instagram-sync' ); ?></p>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width: 820px;">
 				<input type="hidden" name="action" value="gocnhakim_gemini_save">
@@ -90,11 +91,19 @@ class GOCNHAKIM_IG_Gemini_Admin {
 				<?php submit_button( __( 'Save settings', 'gocnhakim-instagram-sync' ) ); ?>
 			</form>
 
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
-				<input type="hidden" name="action" value="gocnhakim_gemini_models">
-				<?php wp_nonce_field( 'gocnhakim_gemini_models' ); ?>
-				<?php submit_button( __( 'Load models', 'gocnhakim-instagram-sync' ), 'secondary', 'submit', false ); ?>
-			</form>
+			<div style="display: flex; gap: 8px; max-width: 820px;">
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+					<input type="hidden" name="action" value="gocnhakim_gemini_models">
+					<?php wp_nonce_field( 'gocnhakim_gemini_models' ); ?>
+					<?php submit_button( __( 'Load models', 'gocnhakim-instagram-sync' ), 'secondary', 'submit', false ); ?>
+				</form>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('<?php echo esc_js( __( 'Rewrite the URL and SEO fields of every existing Instagram product with Gemini? Old product links will change.', 'gocnhakim-instagram-sync' ) ); ?>');">
+					<input type="hidden" name="action" value="gocnhakim_gemini_refresh">
+					<?php wp_nonce_field( 'gocnhakim_gemini_refresh' ); ?>
+					<?php submit_button( __( 'Update URLs and SEO of existing products', 'gocnhakim-instagram-sync' ), 'primary', 'submit', false ); ?>
+				</form>
+			</div>
+			<p class="description" style="max-width: 820px;"><?php esc_html_e( 'This rewrites the URL, SEO title, meta description and photo alt text of every product that came from Instagram, using its photo and caption. The product name is not changed: the sync copies the name from the caption. Old product links stop working unless WordPress redirects them.', 'gocnhakim-instagram-sync' ); ?></p>
 		</div>
 		<?php
 	}
@@ -102,9 +111,9 @@ class GOCNHAKIM_IG_Gemini_Admin {
 	public static function handle_save() {
 		self::guard( 'gocnhakim_gemini_save' );
 
-		$settings                    = GOCNHAKIM_IG_Settings::get();
-		$settings['gemini_enabled']  = isset( $_POST['gemini_enabled'] ) ? 1 : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
-		$settings['gemini_model']    = self::post_text( 'gemini_model' );
+		$settings                   = GOCNHAKIM_IG_Settings::get();
+		$settings['gemini_enabled'] = isset( $_POST['gemini_enabled'] ) ? 1 : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
+		$settings['gemini_model']   = self::post_text( 'gemini_model' );
 
 		$key = self::post_text( 'gemini_api_key' );
 		if ( '' !== $key ) {
@@ -139,6 +148,76 @@ class GOCNHAKIM_IG_Gemini_Admin {
 
 		/* translators: %d: number of models */
 		self::back( 'success', sprintf( __( 'Found %d models. Pick one and save.', 'gocnhakim-instagram-sync' ), count( $models ) ) );
+	}
+
+	/**
+	 * Button: writes a new Gemini URL for every existing product that came from Instagram.
+	 */
+	public static function handle_refresh() {
+		self::guard( 'gocnhakim_gemini_refresh' );
+
+		$result = self::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+		if ( is_wp_error( $result ) ) {
+			self::back( 'error', $result->get_error_message() );
+		}
+
+		/* translators: 1: products updated, 2: products that failed */
+		self::back(
+			$result['failed'] ? 'error' : 'success',
+			sprintf( __( 'Updated %1$d products (URL and SEO). %2$d failed.', 'gocnhakim-instagram-sync' ), $result['updated'], $result['failed'] )
+		);
+	}
+
+	/**
+	 * Writes a new Gemini URL for each live product that has an Instagram post ID. Trashed products are skipped.
+	 *
+	 * @param array $settings Plugin settings.
+	 * @return array|WP_Error Array with updated and failed counts.
+	 */
+	public static function refresh_urls( array $settings ) {
+		if ( ! GOCNHAKIM_IG_Gemini::enabled( $settings ) ) {
+			return new WP_Error( 'gocnhakim_gemini_off', __( 'Turn on Gemini and save the API key and model first.', 'gocnhakim-instagram-sync' ) );
+		}
+		if ( function_exists( 'set_time_limit' ) ) {
+			set_time_limit( 600 );
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+				'meta_key'       => '_ig_media_id',
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'no_found_rows'  => true,
+			)
+		);
+
+		$updated = 0;
+		$failed  = 0;
+		foreach ( $ids as $id ) {
+			$product = wc_get_product( $id );
+			if ( ! $product ) {
+				continue;
+			}
+
+			$caption = wp_strip_all_tags( (string) $product->get_description() );
+			$content = GOCNHAKIM_IG_Gemini::product_content( $product->get_image_id(), $caption, $product->get_name(), $settings );
+			if ( is_wp_error( $content ) || '' === $content['slug'] ) {
+				++$failed;
+				continue;
+			}
+
+			GOCNHAKIM_IG_Gemini::store( $product, $content );
+			++$updated;
+		}
+
+		return array(
+			'updated' => $updated,
+			'failed'  => $failed,
+		);
 	}
 
 	/**

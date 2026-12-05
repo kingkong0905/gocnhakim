@@ -77,6 +77,38 @@ add_filter(
 			}
 		}
 
+		if ( 'generativelanguage.googleapis.com' === $host ) {
+			$GLOBALS['apify']['gemini_calls'][] = array(
+				'key'  => isset( $args['headers']['x-goog-api-key'] ) ? $args['headers']['x-goog-api-key'] : '',
+				'body' => isset( $args['body'] ) ? (string) $args['body'] : '',
+			);
+			if ( ! empty( $GLOBALS['apify']['gemini_fail'] ) ) {
+				return apify_json( array( 'error' => array( 'message' => 'Quota exceeded' ) ), 429 );
+			}
+			$data   = isset( $args['body'] ) ? json_decode( $args['body'], true ) : array();
+			$prompt = isset( $data['contents'][0]['parts'][0]['text'] ) ? $data['contents'][0]['parts'][0]['text'] : '';
+			$slug   = 'hoa-cuc-vang';
+			if ( false !== strpos( $prompt, 'Bó hồng' ) ) {
+				$slug = 'bo-hong-do-nhung';
+			} elseif ( false !== strpos( $prompt, 'Lan' ) ) {
+				$slug = 'lan-ho-diep-trang';
+			}
+			$suffix = isset( $GLOBALS['apify']['gemini_suffix'] ) ? $GLOBALS['apify']['gemini_suffix'] : '';
+			return apify_json(
+				array(
+					'candidates' => array(
+						array(
+							'content' => array(
+								'parts' => array(
+									array( 'text' => wp_json_encode( array( 'slug' => $slug . $suffix, 'seo_title' => 'Tiêu đề SEO ' . $slug . $suffix, 'seo_description' => 'Mô tả SEO cho ' . $slug . $suffix, 'alt_text' => 'Ảnh ' . $slug . $suffix ) ) ),
+								),
+							),
+						),
+					),
+				)
+			);
+		}
+
 		if ( 'api.cloudflare.com' === $host ) {
 			$method = isset( $args['method'] ) ? $args['method'] : 'GET';
 			$GLOBALS['apify']['cf_calls'][] = array(
@@ -218,6 +250,9 @@ save_settings(
 		'cf_enabled'     => 1,
 		'cf_account_id'  => 'acc123',
 		'cf_api_token'   => 'CF-TOKEN',
+		'gemini_enabled' => 1,
+		'gemini_api_key' => 'GEMINI-KEY',
+		'gemini_model'   => 'gemini-test',
 		'auto_publish'   => 1,
 		'on_removed'     => 'draft',
 	)
@@ -379,6 +414,72 @@ save_settings( array( 'cf_enabled' => 0 ) );
 check( 'S11 with Cloudflare off, the WordPress copy is served', false === strpos( wp_get_attachment_url( $img ), 'imagedelivery.net' ) );
 save_settings( array( 'cf_enabled' => 1 ) );
 check( 'S11 with Cloudflare on again, the Cloudflare URL is served', $cf === wp_get_attachment_url( $img ) );
+
+echo '--- Scenario 12: Gemini writes the URL of new products ---' . PHP_EOL;
+check( 'S12 Gemini called once per new product (3)', 3 === count( $GLOBALS['apify']['gemini_calls'] ) );
+check( 'S12 Gemini request used the API key header', 'GEMINI-KEY' === $GLOBALS['apify']['gemini_calls'][0]['key'] );
+check( 'S12 Gemini request sent the photo', false !== strpos( $GLOBALS['apify']['gemini_calls'][0]['body'], 'inline_data' ) );
+check( 'S12 post A URL from Gemini', 'bo-hong-do-nhung' === product_for( '1001' )->get_slug() );
+check( 'S12 post B URL from Gemini', 'lan-ho-diep-trang' === product_for( '1002' )->get_slug() );
+check( 'S12 post C URL from Gemini', 'hoa-cuc-vang' === product_for( '1003' )->get_slug() );
+check( 'S12 Gemini slug saved on the product', 'bo-hong-do-nhung' === (string) product_for( '1001' )->get_meta( '_gemini_slug' ) );
+check( 'S12 SEO title stored', 'Tiêu đề SEO bo-hong-do-nhung' === (string) product_for( '1001' )->get_meta( '_kf_seo_title' ) );
+check( 'S12 meta description stored', 'Mô tả SEO cho bo-hong-do-nhung' === (string) product_for( '1001' )->get_meta( '_kf_seo_description' ) );
+check( 'S12 photo alt text stored', 'Ảnh bo-hong-do-nhung' === (string) get_post_meta( product_for( '1001' )->get_image_id(), '_wp_attachment_image_alt', true ) );
+$calls_before = count( $GLOBALS['apify']['gemini_calls'] );
+$report       = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S12 existing products are not sent to Gemini again', $calls_before === count( $GLOBALS['apify']['gemini_calls'] ) );
+check( 'S12 existing product URL unchanged', 'bo-hong-do-nhung' === product_for( '1001' )->get_slug() );
+
+$GLOBALS['apify']['gemini_fail'] = true;
+$GLOBALS['apify']['items']       = array( $post_a, $post_b, $post_c, apify_item( '1004', 'Image', "Hoa mới về thử nghiệm\nGiá 90k" ) );
+$report                          = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$GLOBALS['apify']['gemini_fail'] = false;
+$d                               = product_for( '1004' );
+check( 'S12 product is still created when Gemini fails', $d && 'publish' === $d->get_status() );
+check( 'S12 failed Gemini keeps the default URL', $d && 'hoa-moi-ve-thu-nghiem' === $d->get_slug() );
+check( 'S12 failure is reported as a warning', 'warning' === $report['status'] && false !== strpos( implode( ' ', $report['errors'] ), 'Gemini could not write the content' ) );
+
+echo '--- Scenario 13: one product per post, always updated from the post ---' . PHP_EOL;
+$dup = new WC_Product_Simple();
+$dup->set_name( 'Bản sao thử' );
+$dup->set_status( 'publish' );
+$dup->save();
+$dup->update_meta_data( '_ig_media_id', '1002' );
+$dup->save();
+$GLOBALS['apify']['items'] = array( $post_a, $post_b, $post_c, apify_item( '1004', 'Image', "Hoa mới về thử nghiệm\nGiá 90k" ) );
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$live   = get_posts(
+	array(
+		'post_type'      => 'product',
+		'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+		'meta_key'       => '_ig_media_id',
+		'meta_value'     => '1002',
+		'fields'         => 'ids',
+		'posts_per_page' => -1,
+		'no_found_rows'  => true,
+	)
+);
+check( 'S13 only one live product for post B', 1 === count( $live ) );
+check( 'S13 the extra copy is in the trash', 'trash' === get_post_status( $dup->get_id() ) );
+check( 'S13 the duplicate is reported', false !== strpos( implode( ' ', $report['errors'] ), 'moved to the trash' ) );
+
+$before = product_count();
+$GLOBALS['apify']['items'][0]['caption'] = "Bó hồng đỏ nhung 🌹\nGiá: 400k\n#hoatuoi #hongdo";
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S13 product name follows the caption', 'Bó hồng đỏ nhung' === product_for( '1001' )->get_name() );
+check( 'S13 product tags follow the caption', in_array( 'hongdo', wp_get_object_terms( product_for( '1001' )->get_id(), 'product_tag', array( 'fields' => 'slugs' ) ), true ) );
+check( 'S13 re-sync creates no products', $before === product_count() );
+
+echo '--- Scenario 14: the Gemini button updates the URL of existing products ---' . PHP_EOL;
+$GLOBALS['apify']['gemini_suffix'] = '-v2';
+$result = GOCNHAKIM_IG_Gemini_Admin::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+unset( $GLOBALS['apify']['gemini_suffix'] );
+check( 'S14 every live Instagram product updated (4)', is_array( $result ) && 4 === $result['updated'] && 0 === $result['failed'] );
+check( 'S14 post A URL updated', 'bo-hong-do-nhung-v2' === product_for( '1001' )->get_slug() );
+check( 'S14 SEO title updated', 'Tiêu đề SEO bo-hong-do-nhung-v2' === (string) product_for( '1001' )->get_meta( '_kf_seo_title' ) );
+check( 'S14 product name not changed by the URL update', 'Bó hồng đỏ nhung' === product_for( '1001' )->get_name() );
+check( 'S14 trashed copies are not touched', 'trash' === get_post_status( $dup->get_id() ) );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

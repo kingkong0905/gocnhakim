@@ -329,8 +329,8 @@ class GOCNHAKIM_IG_Sync {
 		);
 		$hash = md5( $caption );
 
-		$product_id = $this->find_product_id( $media_id );
-		if ( $product_id && 'trash' === get_post_status( $product_id ) ) {
+		$product_id = $this->resolve_product_id( $media_id );
+		if ( -1 === $product_id ) {
 			return; // The shop owner deleted this product on purpose.
 		}
 
@@ -359,22 +359,24 @@ class GOCNHAKIM_IG_Sync {
 			$changed = true;
 		}
 
+		// Always copy the post's text to the product. It counts as a change only when the caption changed.
 		if ( $is_new || $product->get_meta( '_ig_caption_hash' ) !== $hash ) {
-			$product->set_name( $title );
-			$product->set_description( $this->description_html( $caption, $permalink ) );
-			$product->set_short_description( $this->short_text( $caption ) );
-			$product->update_meta_data( '_ig_caption_hash', $hash );
-			$tags_changed = true;
-			$changed      = true;
-		}
-
-		if ( $is_new || (string) $product->get_meta( '_ig_parsed_price' ) !== $price_key ) {
-			if ( null !== $price ) {
-				$product->set_regular_price( $price );
-			}
-			$product->update_meta_data( '_ig_parsed_price', $price_key );
 			$changed = true;
 		}
+		$product->set_name( $title );
+		$product->set_description( $this->description_html( $caption, $permalink ) );
+		$product->set_short_description( $this->short_text( $caption ) );
+		$product->update_meta_data( '_ig_caption_hash', $hash );
+		$tags_changed = true;
+
+		// The caption's price always wins when the caption has one. Without a price, the current price is kept.
+		if ( null !== $price ) {
+			if ( $is_new || (string) $product->get_meta( '_ig_parsed_price' ) !== $price_key || $product->get_regular_price() !== $price ) {
+				$changed = true;
+			}
+			$product->set_regular_price( $price );
+		}
+		$product->update_meta_data( '_ig_parsed_price', $price_key );
 
 		// A product that was drafted for lack of a price goes live once the caption gets one.
 		if ( ! $is_new
@@ -410,6 +412,10 @@ class GOCNHAKIM_IG_Sync {
 			$product->save();
 		}
 
+		if ( $is_new ) {
+			$this->apply_gemini_content( $product, $caption, $title );
+		}
+
 		$this->sync_cloudflare( $product );
 
 		if ( $is_new ) {
@@ -417,6 +423,33 @@ class GOCNHAKIM_IG_Sync {
 		} elseif ( $changed ) {
 			$this->report['updated']++;
 		}
+	}
+
+	/**
+	 * Writes the URL, SEO title, meta description and image alt text with Gemini for a product the sync just created.
+	 * Existing products keep their URL. If Gemini fails, the product keeps its defaults and the sync goes on.
+	 *
+	 * @param WC_Product $product Product just created.
+	 * @param string     $caption Instagram caption.
+	 * @param string     $title   Product name.
+	 */
+	private function apply_gemini_content( $product, $caption, $title ) {
+		if ( ! GOCNHAKIM_IG_Gemini::enabled( $this->settings ) ) {
+			return;
+		}
+
+		$content = GOCNHAKIM_IG_Gemini::product_content( $product->get_image_id(), $caption, $title, $this->settings );
+		if ( is_wp_error( $content ) ) {
+			$this->report['errors'][] = sprintf(
+				/* translators: 1: product name, 2: error message */
+				__( 'Gemini could not write the content for %1$s: %2$s', 'gocnhakim-instagram-sync' ),
+				$title,
+				$content->get_error_message()
+			);
+			return;
+		}
+
+		GOCNHAKIM_IG_Gemini::store( $product, $content );
 	}
 
 	/**
@@ -629,10 +662,14 @@ class GOCNHAKIM_IG_Sync {
 	}
 
 	/**
+	 * The one product for an Instagram post. If more than one exists (from an earlier bug), the oldest stays and
+	 * the others go to the trash, so a post never shows twice. Returns 0 when the post has no product yet, and -1
+	 * when the shop owner trashed its product.
+	 *
 	 * @param string $media_id Instagram post ID.
-	 * @return int Product ID, including trashed products. 0 if none.
+	 * @return int
 	 */
-	private function find_product_id( $media_id ) {
+	private function resolve_product_id( $media_id ) {
 		$ids = get_posts(
 			array(
 				'post_type'      => 'product',
@@ -640,11 +677,37 @@ class GOCNHAKIM_IG_Sync {
 				'meta_key'       => '_ig_media_id',
 				'meta_value'     => $media_id,
 				'fields'         => 'ids',
-				'posts_per_page' => 1,
+				'posts_per_page' => -1,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
 				'no_found_rows'  => true,
 			)
 		);
-		return $ids ? (int) $ids[0] : 0;
+		if ( ! $ids ) {
+			return 0;
+		}
+
+		$live = array();
+		foreach ( $ids as $id ) {
+			if ( 'trash' !== get_post_status( $id ) ) {
+				$live[] = (int) $id;
+			}
+		}
+		if ( ! $live ) {
+			return -1;
+		}
+
+		foreach ( array_slice( $live, 1 ) as $duplicate ) {
+			wp_trash_post( $duplicate );
+			$this->report['errors'][] = sprintf(
+				/* translators: 1: duplicate product ID, 2: Instagram post ID */
+				__( 'Duplicate product %1$d for Instagram post %2$s was moved to the trash.', 'gocnhakim-instagram-sync' ),
+				$duplicate,
+				$media_id
+			);
+		}
+
+		return $live[0];
 	}
 
 	/**

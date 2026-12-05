@@ -21,9 +21,9 @@ const KF_BTN_SECONDARY = 'inline-flex items-center justify-center gap-2 whitespa
  */
 function kf_text_defaults() {
 	return array(
-		'kf_instagram_handle'  => 'kim.officialforwork',
-		'kf_instagram_url'     => 'https://www.instagram.com/kim.officialforwork/',
-		'kf_tagline'           => 'Những bó hoa lãng mạn, gói ghém bằng cả tấm lòng 🌸',
+		'kf_instagram_handle'  => '',
+		'kf_instagram_url'     => '',
+		'kf_tagline'           => '',
 		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
 		'kf_followers'         => '2.4k',
 		'kf_label_shop_tab'    => 'Cửa hàng',
@@ -62,11 +62,29 @@ function kf_text( $key ) {
  * Instagram profile URL.
  */
 function kf_profile_url() {
-	return kf_text( 'kf_instagram_url' );
+	$url = kf_text( 'kf_instagram_url' );
+	if ( '' !== $url ) {
+		return $url;
+	}
+	$handle = kf_handle();
+	return '' !== $handle ? 'https://www.instagram.com/' . rawurlencode( $handle ) . '/' : 'https://www.instagram.com/';
 }
 
 function kf_handle() {
-	return kf_text( 'kf_instagram_handle' );
+	$handle = kf_text( 'kf_instagram_handle' );
+	if ( '' !== $handle ) {
+		return $handle;
+	}
+	// No handle in the Customize settings: use the account username from WooCommerce > Instagram Sync.
+	$settings = get_option( 'gocnhakim_ig_settings', array() );
+	if ( is_array( $settings ) ) {
+		foreach ( array( 'apify_username', 'ig_username' ) as $key ) {
+			if ( ! empty( $settings[ $key ] ) ) {
+				return (string) $settings[ $key ];
+			}
+		}
+	}
+	return '';
 }
 
 function kf_tagline() {

@@ -17,6 +17,7 @@ require_once get_template_directory() . '/inc/customizer.php';
 require_once get_template_directory() . '/inc/avatar.php';
 require_once get_template_directory() . '/inc/shop-query.php';
 require_once get_template_directory() . '/inc/load-more.php';
+require_once get_template_directory() . '/inc/seo.php';
 
 function kim_flower_setup() {
 	load_theme_textdomain( 'kim-flower', get_template_directory() . '/languages' );

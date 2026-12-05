@@ -195,6 +195,17 @@ body.admin-bar .kf-site-header {
 	line-height: 1.25rem;
 }
 
+/* The ring colour is the theme's primary colour (rgb values), so it works in every browser. */
+:root {
+	--kf-ping: 96 38 63;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--kf-ping: 217 147 174;
+	}
+}
+
 /* Ping ring on the call-to-action buttons (Mua ngay, Gọi), only while the button is hovered or has keyboard focus.
    The ring is a box-shadow that spreads 8px, so it stays inside the card padding and is not clipped. Off for
    visitors who ask for less motion. */
@@ -205,10 +216,10 @@ body.admin-bar .kf-site-header {
 
 @keyframes kf-cta-ping {
 	0% {
-		box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent);
+		box-shadow: 0 0 0 0 rgb(var(--kf-ping) / 0.45);
 	}
 	100% {
-		box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary) 0%, transparent);
+		box-shadow: 0 0 0 8px rgb(var(--kf-ping) / 0);
 	}
 }
 

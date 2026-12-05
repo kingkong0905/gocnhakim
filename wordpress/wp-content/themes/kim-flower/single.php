@@ -23,7 +23,7 @@ while ( have_posts() ) :
 	</a>
 
 	<article id="post-<?php the_ID(); ?>" <?php post_class( 'mt-8' ); ?>>
-		<header class="mx-auto mb-8 max-w-2xl">
+		<header class="mb-6 max-w-2xl">
 			<time class="text-sm text-muted-foreground" datetime="<?php echo esc_attr( get_the_date( 'c' ) ); ?>"><?php echo esc_html( get_the_date() ); ?></time>
 			<h1 class="mt-3 font-display text-4xl leading-tight sm:text-5xl"><?php the_title(); ?></h1>
 			<p class="mt-4 text-sm text-muted-foreground"><?php bloginfo( 'name' ); ?></p>
@@ -46,20 +46,28 @@ while ( have_posts() ) :
 			?>
 		<?php endif; ?>
 
-		<div class="mx-auto max-w-2xl py-8">
+		<div class="max-w-2xl pb-8 pt-6">
 			<div class="kf-entry text-lg leading-relaxed">
 				<?php the_content(); ?>
 			</div>
 
 			<?php if ( $product ) : ?>
-				<div class="mt-8 max-w-sm border-t border-border pt-6">
-					<a class="<?php echo esc_attr( KF_BTN_SECONDARY . ' w-full' ); ?>" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"><?php echo esc_html( kf_text( 'kf_label_view' ) ); ?></a>
-					<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $product->get_name() ); ?>" href="<?php echo esc_url( kf_order_url( $product->get_id() ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' mt-2 w-full' ); ?>">
-						<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
-						<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
-					</a>
-					<p class="mt-2 text-center text-xs text-muted-foreground"><?php echo esc_html( kf_text( 'kf_label_order_hint' ) ); ?></p>
-				</div>
+				<aside class="mt-10 flex gap-4 rounded-md border border-border bg-card p-4 sm:gap-5 sm:p-5">
+					<div class="size-24 shrink-0 overflow-hidden rounded-md bg-muted sm:size-28">
+						<?php kf_product_image( $product->get_id(), 'medium', $product->get_name(), 'size-full object-cover', '112px' ); ?>
+					</div>
+					<div class="flex min-w-0 flex-1 flex-col">
+						<a class="font-display text-xl leading-snug transition-colors hover:text-primary" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"><?php echo esc_html( $product->get_name() ); ?></a>
+						<p class="mt-1 text-sm font-semibold"><?php echo kf_price_html( $product ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
+						<div class="mt-auto flex flex-wrap gap-2 pt-3">
+							<a class="<?php echo esc_attr( KF_BTN_SECONDARY . ' h-9 px-4' ); ?>" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"><?php echo esc_html( kf_text( 'kf_label_view' ) ); ?></a>
+							<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $product->get_name() ); ?>" href="<?php echo esc_url( kf_order_url( $product->get_id() ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta h-9 px-4' ); ?>">
+								<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+								<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
+							</a>
+						</div>
+					</div>
+				</aside>
 			<?php endif; ?>
 		</div>
 	</article>

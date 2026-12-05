@@ -369,6 +369,11 @@ function kim_flower_seo_product_head( $id ) {
  * Meta description, Open Graph and structured data for product and post pages.
  */
 function kim_flower_seo_head() {
+	$fb_app_id = preg_replace( '/\D/', '', kf_text( 'kf_fb_app_id' ) );
+	if ( '' !== $fb_app_id ) {
+		echo '<meta property="fb:app_id" content="' . esc_attr( $fb_app_id ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+	}
+
 	if ( is_singular( 'post' ) ) {
 		kim_flower_seo_post_head( get_queried_object_id() );
 		return;

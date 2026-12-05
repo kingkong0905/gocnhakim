@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: gocnhakim Security
- * Description: Asks search engines and crawlers not to crawl /wp-admin/ (robots.txt).
+ * Description: Asks search engines and crawlers not to crawl /wp-admin/ and /wp-admin/admin-ajax.php (robots.txt).
  *
  * robots.txt is advisory. Crawlers that ignore it still reach /wp-admin/. For real protection, add an IP
  * allow-list, HTTP basic auth on /wp-admin/, a firewall or a login-attempt limit.
@@ -24,8 +24,14 @@ add_filter(
 		if ( false === strpos( $output, 'Disallow: /wp-admin/' ) ) {
 			$output = rtrim( $output ) . "\nDisallow: /wp-admin/\n";
 		}
-		if ( false === strpos( $output, 'Allow: /wp-admin/admin-ajax.php' ) ) {
-			$output = rtrim( $output ) . "\nAllow: /wp-admin/admin-ajax.php\n";
+		// WordPress core adds "Allow: /wp-admin/admin-ajax.php". Crawlers would follow that Allow over the Disallow,
+		// so it is removed here.
+		$output = preg_replace( '#^Allow: /wp-admin/admin-ajax\.php[ \t]*\r?\n?#m', '', $output );
+		if ( false === strpos( $output, 'Disallow: /wp-admin/admin-ajax.php' ) ) {
+			$output = preg_replace( '#^(Disallow: /wp-admin/)[ \t]*$#m', "$1\nDisallow: /wp-admin/admin-ajax.php", $output, 1, $count );
+			if ( 0 === $count ) {
+				$output = rtrim( $output ) . "\nDisallow: /wp-admin/admin-ajax.php\n";
+			}
 		}
 
 		return $output;

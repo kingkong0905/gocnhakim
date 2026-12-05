@@ -27,6 +27,7 @@ function kf_text_defaults() {
 		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
 		'kf_followers'         => '',
 		'kf_phone'             => '',
+		'kf_fb_app_id'         => '',
 		'kf_label_shop_tab'    => 'Cửa hàng',
 		'kf_label_blog_tab'    => 'Blog',
 		'kf_label_message'     => 'Nhắn tin',

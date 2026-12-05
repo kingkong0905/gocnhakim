@@ -23,6 +23,7 @@ function kim_flower_customizer_fields() {
 			'kf_tagline_secondary' => __( 'Tagline, second line', 'kim-flower' ),
 			'kf_followers'         => __( 'Follower count (leave empty to use the count from Instagram)', 'kim-flower' ),
 			'kf_phone'             => __( 'Call button phone number (for example 0901 234 567)', 'kim-flower' ),
+			'kf_fb_app_id'         => __( 'Facebook App ID (optional, from developers.facebook.com)', 'kim-flower' ),
 		),
 		'kim_flower_labels'  => array(
 			'kf_label_shop_tab'    => __( 'Shop tab', 'kim-flower' ),

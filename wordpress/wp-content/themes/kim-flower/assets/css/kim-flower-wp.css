@@ -147,8 +147,31 @@ body.admin-bar .kf-site-header {
 	object-fit: contain;
 }
 
-/* Product photo shown whole, not cropped (the compiled Tailwind file has no object-contain). */
-.kf-photo-contain {
+/* Product photos: the whole photo is shown, with a blurred copy of it behind (the compiled Tailwind file has no
+   object-contain, so the fit is set here). */
+.kf-photo-frame {
+	position: relative;
+	overflow: hidden;
+	background: var(--muted);
+}
+
+.kf-photo-frame > .kf-photo-backdrop {
+	position: absolute;
+	top: -10%;
+	left: -10%;
+	width: 120%;
+	height: 120%;
+	max-width: none;
+	object-fit: cover;
+	filter: blur(24px);
+	opacity: 0.55;
+}
+
+.kf-photo-frame > .kf-photo-main {
+	position: relative;
+	display: block;
+	width: 100%;
+	height: 100%;
 	object-fit: contain;
 }
 

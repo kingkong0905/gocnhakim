@@ -22,6 +22,18 @@ function kf_product_image_ids( $product ) {
 }
 
 /**
+ * A blurred copy of the photo, drawn behind the photo so the frame has no empty bars.
+ *
+ * @param int $image_id Attachment ID, or 0.
+ */
+function kf_photo_backdrop( $image_id ) {
+	$url = $image_id ? wp_get_attachment_image_url( (int) $image_id, 'large' ) : '';
+	if ( $url ) {
+		echo '<img class="kf-photo-backdrop" src="' . esc_url( $url ) . '" alt="" aria-hidden="true" loading="lazy">';
+	}
+}
+
+/**
  * Photos of a product on its page. One photo is shown as before; several photos get a slider.
  *
  * @param WC_Product $product Product.
@@ -31,9 +43,10 @@ function kf_product_gallery( $product ) {
 	$name = $product->get_name();
 
 	if ( count( $ids ) < 2 ) {
-		// The whole photo is shown (object-contain), so a tall photo is not cut off.
-		echo '<div class="aspect-square bg-muted">';
-		kf_product_image( $product->get_id(), 'large', $name, 'size-full kf-photo-contain', '(min-width: 640px) 50vw, 100vw' );
+		// The whole photo is shown, with a blurred copy behind it, so a tall photo is not cut off and no bars are left.
+		echo '<div class="aspect-square kf-photo-frame">';
+		kf_photo_backdrop( $product->get_image_id() );
+		kf_product_image( $product->get_id(), 'large', $name, 'kf-photo-main', '(min-width: 640px) 50vw, 100vw' );
 		echo '</div>';
 		return;
 	}
@@ -44,8 +57,9 @@ function kf_product_gallery( $product ) {
 				<?php
 				$alt = (string) get_post_meta( $image_id, '_wp_attachment_image_alt', true );
 				?>
-				<div class="kf-gallery-slide">
-					<?php echo wp_get_attachment_image( $image_id, 'large', false, array( 'alt' => '' !== $alt ? $alt : $name, 'sizes' => '(min-width: 640px) 50vw, 100vw' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup. ?>
+				<div class="kf-gallery-slide kf-photo-frame">
+					<?php kf_photo_backdrop( $image_id ); ?>
+					<?php echo wp_get_attachment_image( $image_id, 'large', false, array( 'class' => 'kf-photo-main', 'alt' => '' !== $alt ? $alt : $name, 'sizes' => '(min-width: 640px) 50vw, 100vw' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup. ?>
 				</div>
 			<?php endforeach; ?>
 		</div>

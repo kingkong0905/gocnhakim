@@ -124,9 +124,12 @@ class GOCNHAKIM_IG_Apify {
 			$avatar = self::string_of( $raw, 'profilePicUrl' );
 		}
 
+		$followers = isset( $raw['followersCount'] ) && is_numeric( $raw['followersCount'] ) ? (int) $raw['followersCount'] : null;
+
 		return array(
 			'avatar_url' => $avatar,
 			'full_name'  => self::string_of( $raw, 'fullName' ),
+			'followers'  => $followers,
 		);
 	}
 

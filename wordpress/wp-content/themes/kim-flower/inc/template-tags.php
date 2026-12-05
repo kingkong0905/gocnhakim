@@ -25,7 +25,7 @@ function kf_text_defaults() {
 		'kf_instagram_url'     => '',
 		'kf_tagline'           => '',
 		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
-		'kf_followers'         => '2.4k',
+		'kf_followers'         => '',
 		'kf_phone'             => '',
 		'kf_label_shop_tab'    => 'Cửa hàng',
 		'kf_label_blog_tab'    => 'Blog',
@@ -98,8 +98,35 @@ function kf_tagline() {
 	return kf_text( 'kf_tagline' );
 }
 
+/**
+ * Follower count for the shop: the text from Appearance > Customize when one is typed, otherwise the count
+ * synced from Instagram.
+ *
+ * @return string Empty when neither is set.
+ */
 function kf_followers() {
-	return kf_text( 'kf_followers' );
+	$text = kf_text( 'kf_followers' );
+	if ( '' !== $text ) {
+		return $text;
+	}
+	$count = (int) get_option( 'gocnhakim_ig_followers', 0 );
+	return $count > 0 ? kf_format_count( $count ) : '';
+}
+
+/**
+ * 2437 becomes 2.4k, 1000000 becomes 1M.
+ *
+ * @param int $count Number.
+ * @return string
+ */
+function kf_format_count( $count ) {
+	if ( $count >= 1000000 ) {
+		return rtrim( rtrim( number_format( $count / 1000000, 1, '.', '' ), '0' ), '.' ) . 'M';
+	}
+	if ( $count >= 1000 ) {
+		return rtrim( rtrim( number_format( $count / 1000, 1, '.', '' ), '0' ), '.' ) . 'k';
+	}
+	return (string) $count;
 }
 
 /**

@@ -28,7 +28,9 @@ $count  = class_exists( 'WooCommerce' ) ? (int) wp_count_posts( 'product' )->pub
 		</div>
 		<ul class="mt-4 flex gap-6 text-sm">
 			<li><strong><?php echo esc_html( $count ); ?></strong> <?php echo esc_html( kf_text( 'kf_label_products' ) ); ?></li>
+			<?php if ( kf_followers() ) : ?>
 			<li><strong><?php echo esc_html( kf_followers() ); ?></strong> <?php echo esc_html( kf_text( 'kf_label_followers' ) ); ?></li>
+			<?php endif; ?>
 		</ul>
 		<p class="mt-3 text-sm font-semibold"><?php bloginfo( 'name' ); ?></p>
 		<p class="text-sm text-muted-foreground">

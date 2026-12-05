@@ -367,6 +367,7 @@ $GLOBALS['apify']['profile'] = array(
 	'fullName'        => 'Kim Flower',
 	'profilePicUrl'   => 'https://scontent.cdninstagram.com/avatar.jpg',
 	'profilePicUrlHD' => 'https://scontent.cdninstagram.com/avatar.png',
+	'followersCount'   => 2437,
 );
 $GLOBALS['apify']['items'] = array( $post_a, $post_b );
 save_settings( array( 'apify_limit' => 50 ) );
@@ -376,6 +377,12 @@ check( 'S9 message says the photo was updated', false !== strpos( $report['messa
 $avatar_id = (int) get_option( 'gocnhakim_ig_avatar_id', 0 );
 check( 'S9 avatar is an image in the media library', $avatar_id > 0 && wp_attachment_is_image( $avatar_id ) );
 check( 'S9 theme shows the synced photo', wp_get_attachment_url( $avatar_id ) === get_theme_mod( 'kf_avatar' ) );
+remove_theme_mod( 'kf_followers' );
+check( 'S9 follower count stored from Instagram', 2437 === (int) get_option( 'gocnhakim_ig_followers' ) );
+check( 'S9 shop shows the follower count as 2.4k', '2.4k' === kf_followers() );
+set_theme_mod( 'kf_followers', '5k' );
+check( 'S9 a typed follower count wins', '5k' === kf_followers() );
+remove_theme_mod( 'kf_followers' );
 
 $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S9 same photo again: same attachment, no update', $avatar_id === (int) get_option( 'gocnhakim_ig_avatar_id', 0 ) && false === strpos( $report['message'], 'Profile photo updated' ) );

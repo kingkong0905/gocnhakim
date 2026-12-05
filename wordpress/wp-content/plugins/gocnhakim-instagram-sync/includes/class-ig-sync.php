@@ -186,6 +186,11 @@ class GOCNHAKIM_IG_Sync {
 			$this->report['errors'][] = __( 'Could not read the profile photo.', 'gocnhakim-instagram-sync' ) . ' ' . $profile->get_error_message();
 			return;
 		}
+		// The follower count is kept for the shop page. It is updated on every sync.
+		if ( null !== $profile['followers'] ) {
+			update_option( 'gocnhakim_ig_followers', (int) $profile['followers'], false );
+		}
+
 		if ( '' === $profile['avatar_url'] ) {
 			return;
 		}

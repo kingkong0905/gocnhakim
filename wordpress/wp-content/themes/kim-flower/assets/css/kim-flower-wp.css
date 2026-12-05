@@ -195,35 +195,23 @@ body.admin-bar .kf-site-header {
 	line-height: 1.25rem;
 }
 
-/* Ping ring on the call-to-action buttons (Mua ngay, Gọi). Off for visitors who ask for less motion. */
+/* Ping ring on the call-to-action buttons (Mua ngay, Gọi). The ring is a box-shadow that spreads 8px, so it stays
+   inside the card padding and is not clipped. Off for visitors who ask for less motion. */
 .kf-cta {
-	position: relative;
-}
-
-.kf-cta::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	border: 2px solid var(--primary);
-	border-radius: inherit;
-	pointer-events: none;
 	animation: kf-cta-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
 @keyframes kf-cta-ping {
 	0% {
-		transform: scale(1);
-		opacity: 0.7;
+		box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent);
 	}
 	100% {
-		transform: scale(1.2);
-		opacity: 0;
+		box-shadow: 0 0 0 8px color-mix(in srgb, var(--primary) 0%, transparent);
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.kf-cta::after {
+	.kf-cta {
 		animation: none;
-		display: none;
 	}
 }

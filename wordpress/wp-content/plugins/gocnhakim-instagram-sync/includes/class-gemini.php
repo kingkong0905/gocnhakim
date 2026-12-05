@@ -127,7 +127,12 @@ class GOCNHAKIM_IG_Gemini {
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		if ( 429 === $code ) {
-			return new WP_Error( 'gocnhakim_gemini_limit', self::error_message( $body, __( 'Google limit reached (too many requests). Wait a minute, then try again.', 'gocnhakim-instagram-sync' ) ) );
+			$is_daily = is_array( $body ) && false !== stripos( (string) wp_json_encode( $body ), 'per day' );
+			$message  = self::error_message( $body, __( 'Google limit reached (too many requests). Wait a minute, then try again.', 'gocnhakim-instagram-sync' ) );
+			if ( $is_daily ) {
+				return new WP_Error( 'gocnhakim_gemini_quota', __( 'Daily Gemini quota used up.', 'gocnhakim-instagram-sync' ) . ' ' . $message );
+			}
+			return new WP_Error( 'gocnhakim_gemini_limit', $message );
 		}
 		if ( 200 !== $code || ! is_array( $body ) ) {
 			return new WP_Error( 'gocnhakim_gemini_request', self::error_message( $body, __( 'Gemini did not return content.', 'gocnhakim-instagram-sync' ) ) );
@@ -152,7 +157,8 @@ class GOCNHAKIM_IG_Gemini {
 			$product->update_meta_data( '_kf_gemini_caption_hash', (string) $product->get_meta( '_ig_caption_hash' ) );
 		}
 		if ( '' !== $content['slug'] ) {
-			$product->set_slug( $content['slug'] );
+			// Two products must not share a URL, so the slug gets a suffix when another product already uses it.
+			$product->set_slug( GOCNHAKIM_IG_Sync::unique_product_slug( $content['slug'], $product->get_id() ) );
 			$product->update_meta_data( '_gemini_slug', $content['slug'] );
 		}
 		if ( '' !== $content['description'] ) {

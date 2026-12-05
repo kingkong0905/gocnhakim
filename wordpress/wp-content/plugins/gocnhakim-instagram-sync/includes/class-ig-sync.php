@@ -35,6 +35,9 @@ class GOCNHAKIM_IG_Sync {
 	/** @var array */
 	private $settings = array();
 
+	/** @var bool True once Gemini's daily quota is used up during this run. */
+	private $gemini_stopped = false;
+
 	/**
 	 * Entry point for WP-Cron.
 	 */
@@ -74,7 +77,8 @@ class GOCNHAKIM_IG_Sync {
 	 * @return array The report, also saved as the last report.
 	 */
 	public function run( $trigger = 'manual' ) {
-		$this->report = array(
+		$this->gemini_stopped = false;
+		$this->report         = array(
 			'trigger' => $trigger,
 			'started' => time(),
 			'status'  => 'ok',
@@ -411,6 +415,12 @@ class GOCNHAKIM_IG_Sync {
 		$product->save();
 		$product_id = $product->get_id();
 
+		// Drafts get no URL slug from WordPress. Give a new product one from its name, so its page has a real address.
+		if ( '' === (string) $product->get_slug() ) {
+			$product->set_slug( self::unique_product_slug( sanitize_title( $title ), $product_id ) );
+			$product->save();
+		}
+
 		if ( $tags_changed ) {
 			wp_set_object_terms( $product_id, GOCNHAKIM_IG_Parser::hashtags( $caption ), 'product_tag' );
 		}
@@ -448,12 +458,16 @@ class GOCNHAKIM_IG_Sync {
 	 * @param string     $title   Product name.
 	 */
 	private function apply_gemini_content( $product, $caption, $title ) {
-		if ( ! GOCNHAKIM_IG_Gemini::enabled( $this->settings ) ) {
+		// Only products the sync creates. After the daily quota is used up, the other new products in this run are skipped.
+		if ( $this->gemini_stopped || ! GOCNHAKIM_IG_Gemini::enabled( $this->settings ) ) {
 			return;
 		}
 
 		$content = GOCNHAKIM_IG_Gemini::product_content( $product->get_image_id(), $caption, $title, $this->settings );
 		if ( is_wp_error( $content ) ) {
+			if ( 'gocnhakim_gemini_quota' === $content->get_error_code() ) {
+				$this->gemini_stopped = true;
+			}
 			$this->report['errors'][] = sprintf(
 				/* translators: 1: product name, 2: error message */
 				__( 'Gemini could not write the content for %1$s: %2$s', 'gocnhakim-instagram-sync' ),
@@ -810,6 +824,25 @@ class GOCNHAKIM_IG_Sync {
 	private function set_error( $message ) {
 		$this->report['status']  = 'error';
 		$this->report['message'] = $message;
+	}
+
+	/**
+	 * A URL slug that no other product uses. WordPress does not make draft slugs unique, so it is done here.
+	 *
+	 * @param string $slug       Wanted slug.
+	 * @param int    $product_id Product that gets the slug.
+	 * @return string
+	 */
+	public static function unique_product_slug( $slug, $product_id ) {
+		global $wpdb;
+		$base      = sanitize_title( $slug );
+		$candidate = $base;
+		$n         = 2;
+		while ( $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'product' AND post_name = %s AND ID <> %d LIMIT 1", $candidate, (int) $product_id ) ) ) {
+			$candidate = $base . '-' . $n;
+			++$n;
+		}
+		return $candidate;
 	}
 
 	/**

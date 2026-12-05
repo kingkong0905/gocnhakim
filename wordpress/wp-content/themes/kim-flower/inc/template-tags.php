@@ -34,6 +34,7 @@ function kf_text_defaults() {
 		'kf_label_buy'         => 'Mua ngay',
 		'kf_label_order_hint'  => 'Chọn Mua ngay để đặt hoa',
 		'kf_label_contact'     => 'Liên hệ',
+		'kf_label_description' => 'Mô tả',
 		'kf_label_view'        => 'Xem bó hoa này',
 		'kf_label_other'       => 'Những bó hoa khác',
 		'kf_label_related'     => 'Bài viết khác',
@@ -113,15 +114,12 @@ function kf_blog_url() {
 }
 
 /**
- * Link of a product card: the product page, or the Instagram post for a product that is still a draft.
+ * Link of a product card: its product page.
  *
  * @param WC_Product $product Product.
  * @return string
  */
 function kf_card_url( $product ) {
-	if ( 'draft' === $product->get_status() ) {
-		return kf_order_url( $product->get_id() );
-	}
 	return get_permalink( $product->get_id() );
 }
 

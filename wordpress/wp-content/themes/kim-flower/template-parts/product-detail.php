@@ -43,9 +43,6 @@ $avatar = get_theme_mod( 'kf_avatar' );
 			</div>
 
 			<h1 class="mt-4 font-display text-3xl"><?php echo esc_html( $name ); ?></h1>
-			<?php if ( '' !== kf_subtitle( $product ) ) : ?>
-				<p class="mt-1 text-sm text-muted-foreground"><?php echo esc_html( kf_subtitle( $product ) ); ?></p>
-			<?php endif; ?>
 			<?php if ( $price ) : ?>
 				<p class="mt-3 text-lg font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
 			<?php endif; ?>
@@ -59,6 +56,13 @@ $avatar = get_theme_mod( 'kf_avatar' );
 			</div>
 		</div>
 	</div>
+
+	<?php if ( '' !== trim( wp_strip_all_tags( (string) $product->get_description() ) ) ) : ?>
+		<section class="mt-8 max-w-2xl">
+			<h2 class="font-display text-2xl"><?php echo esc_html( kf_text( 'kf_label_description' ) ); ?></h2>
+			<div class="kf-entry mt-3 text-base leading-relaxed"><?php echo wp_kses_post( $product->get_description() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- kses-filtered HTML. ?></div>
+		</section>
+	<?php endif; ?>
 
 	<?php if ( $others->have_posts() ) : ?>
 		<section class="mt-10">

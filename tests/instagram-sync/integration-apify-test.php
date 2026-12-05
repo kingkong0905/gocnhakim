@@ -98,7 +98,8 @@ add_filter(
 				'body' => isset( $args['body'] ) ? (string) $args['body'] : '',
 			);
 			if ( ! empty( $GLOBALS['apify']['gemini_fail'] ) ) {
-				return apify_json( array( 'error' => array( 'message' => 'Quota exceeded' ) ), 429 );
+				$message = 'daily' === $GLOBALS['apify']['gemini_fail'] ? 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 20 per day' : 'Quota exceeded';
+				return apify_json( array( 'error' => array( 'message' => $message ) ), 429 );
 			}
 			$data   = isset( $args['body'] ) ? json_decode( $args['body'], true ) : array();
 			$prompt = isset( $data['contents'][0]['parts'][0]['text'] ) ? $data['contents'][0]['parts'][0]['text'] : '';
@@ -515,14 +516,10 @@ $kept = GOCNHAKIM_IG_Gemini_Admin::apply_key( '', $base );
 check( 'S15 empty field keeps the saved key', is_array( $kept ) && 'OLD-KEY' === $kept['gemini_api_key'] );
 
 echo '--- Scenario 16: the shop lists products without a price, but not owner drafts ---' . PHP_EOL;
-$auto = new WC_Product_Simple();
-$auto->set_name( 'Hoa không giá thử' );
-$auto->set_status( 'draft' );
-$auto->save();
-$auto->update_meta_data( '_ig_media_id', '1900' );
-$auto->update_meta_data( '_ig_auto_draft', 1 );
-$auto->update_meta_data( '_ig_timestamp', time() + 100000 );
-$auto->save();
+// The product without a price comes through the sync, so it gets the sync's URL slug and draft flag.
+$GLOBALS['apify']['items'][] = apify_item( '1907', 'Image', 'Hoa không giá thử' );
+( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$auto = product_for( '1907' );
 $manual = new WC_Product_Simple();
 $manual->set_name( 'Bản nháp của chủ' );
 $manual->set_status( 'draft' );
@@ -533,8 +530,10 @@ $manual->save();
 $listed = wp_list_pluck( kf_shop_query( array( 'posts_per_page' => 50 ) )->posts, 'ID' );
 check( 'S16 product without a price is listed', in_array( $auto->get_id(), $listed, true ) );
 check( 'S16 owner draft is not listed', ! in_array( $manual->get_id(), $listed, true ) );
+check( 'S16 product without a price has a URL slug', '' !== (string) $auto->get_slug() );
+check( 'S16 no two products share a URL slug', $auto->get_slug() !== product_for( '1003' )->get_slug() );
 check( 'S16 product without a price shows the contact label', false !== strpos( kf_price_html( $auto ), 'Liên hệ' ) );
-check( 'S16 draft card links to the Instagram post, not the draft page', kf_card_url( $auto ) === kf_order_url( $auto->get_id() ) );
+check( 'S16 card links to the product page, same as other products', kf_card_url( $auto ) === get_permalink( $auto->get_id() ) );
 
 echo '--- Scenario 17: the Gemini button records each failure with its reason ---' . PHP_EOL;
 $GLOBALS['apify']['gemini_fail'] = true;
@@ -546,6 +545,28 @@ check( 'S17 each failure has the reason from Google', is_array( $failed_run ) &&
 $stored = get_option( GOCNHAKIM_IG_Gemini_Admin::ERRORS_OPTION, array() );
 check( 'S17 failures are kept for the Gemini page (6)', is_array( $stored ) && 6 === count( $stored ) && false !== strpos( $stored[0]['message'], 'Quota exceeded' ) );
 check( 'S17 failed products keep their URL', 'bo-hong-do-nhung-v2' === product_for( '1001' )->get_slug() );
+
+echo '--- Scenario 18: a daily quota stops the button instead of retrying every product ---' . PHP_EOL;
+$GLOBALS['apify']['gemini_fail'] = 'daily';
+$daily                           = GOCNHAKIM_IG_Gemini_Admin::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+$GLOBALS['apify']['gemini_fail'] = false;
+check( 'S18 stopped after the first daily-quota error', is_array( $daily ) && true === $daily['stopped'] && 1 === $daily['failed'] );
+check( 'S18 the other products were not tried', is_array( $daily ) && 5 === $daily['skipped'] );
+check( 'S18 the reason says the daily quota is used up', is_array( $daily ) && false !== strpos( $daily['errors'][0]['message'], 'Daily Gemini quota used up' ) );
+
+echo '--- Scenario 19: Gemini runs only for new products, and stops at the daily quota during a sync ---' . PHP_EOL;
+$GLOBALS['apify']['gemini_fail'] = 'daily';
+$calls_before                    = count( $GLOBALS['apify']['gemini_calls'] );
+$GLOBALS['apify']['items']       = array_merge( $GLOBALS['apify']['items'], array( apify_item( '1905', 'Image', "Hoa quota thử một\nGiá 80k" ), apify_item( '1906', 'Image', "Hoa quota thử hai\nGiá 85k" ) ) );
+$report                          = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$GLOBALS['apify']['gemini_fail'] = false;
+check( 'S19 two new products created', 2 === $report['created'] );
+check( 'S19 Gemini called once, for the first new product only', $calls_before + 1 === count( $GLOBALS['apify']['gemini_calls'] ) );
+check( 'S19 the daily quota is reported in the sync', false !== strpos( implode( ' ', $report['errors'] ), 'Daily Gemini quota used up' ) );
+check( 'S19 new products without Gemini keep their default URL', product_for( '1906' ) && 'hoa-quota-thu-hai' === product_for( '1906' )->get_slug() );
+$calls_before = count( $GLOBALS['apify']['gemini_calls'] );
+( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S19 a later sync with no new products sends nothing to Gemini', $calls_before === count( $GLOBALS['apify']['gemini_calls'] ) );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

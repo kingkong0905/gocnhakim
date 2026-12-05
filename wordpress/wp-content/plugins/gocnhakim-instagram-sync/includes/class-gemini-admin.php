@@ -221,6 +221,9 @@ class GOCNHAKIM_IG_Gemini_Admin {
 
 		/* translators: 1: products updated, 2: products that failed */
 		$text = sprintf( __( 'Updated %1$d products (URL and SEO). %2$d failed.', 'gocnhakim-instagram-sync' ), $result['updated'], $result['failed'] );
+		if ( $result['stopped'] ) {
+			$text .= ' ' . sprintf( __( 'Stopped at the daily Gemini quota; %d products were not tried. Try again after the reset time in the reason below, or enable billing in Google AI Studio.', 'gocnhakim-instagram-sync' ), $result['skipped'] );
+		}
 		if ( ! empty( $result['errors'] ) ) {
 			$text .= ' ' . __( 'First error:', 'gocnhakim-instagram-sync' ) . ' ' . $result['errors'][0]['message'];
 		}
@@ -256,8 +259,10 @@ class GOCNHAKIM_IG_Gemini_Admin {
 
 		$updated = 0;
 		$failed  = 0;
+		$skipped = 0;
+		$stopped = false;
 		$errors  = array();
-		foreach ( $ids as $id ) {
+		foreach ( $ids as $index => $id ) {
 			$product = wc_get_product( $id );
 			if ( ! $product ) {
 				continue;
@@ -268,6 +273,12 @@ class GOCNHAKIM_IG_Gemini_Admin {
 			if ( is_wp_error( $content ) ) {
 				++$failed;
 				$errors[] = self::error_row( $product, $content->get_error_message() );
+				if ( 'gocnhakim_gemini_quota' === $content->get_error_code() ) {
+					// The daily quota is gone for today. Further requests would fail too, so stop here.
+					$skipped = count( $ids ) - $index - 1;
+					$stopped = true;
+					break;
+				}
 				continue;
 			}
 			if ( '' === $content['slug'] ) {
@@ -289,6 +300,8 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		return array(
 			'updated' => $updated,
 			'failed'  => $failed,
+			'skipped' => $skipped,
+			'stopped' => $stopped,
 			'errors'  => $errors,
 		);
 	}

@@ -28,9 +28,7 @@ $avatar = get_theme_mod( 'kf_avatar' );
 	</a>
 
 	<div class="mt-4 grid overflow-hidden rounded-md border border-border bg-card sm:grid-cols-[1.2fr_1fr]">
-		<div class="aspect-square">
-			<?php kf_product_image( $id, 'large', $name, 'aspect-square size-full object-cover' ); ?>
-		</div>
+		<?php kf_product_gallery( $product ); ?>
 
 		<div class="flex flex-col p-5">
 			<div class="flex items-center gap-3 border-b border-border pb-3">

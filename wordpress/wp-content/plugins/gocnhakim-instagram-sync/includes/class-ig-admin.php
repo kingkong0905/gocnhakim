@@ -47,7 +47,7 @@ class GOCNHAKIM_IG_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Instagram Sync', 'gocnhakim-instagram-sync' ); ?></h1>
-			<p><?php esc_html_e( 'Each Instagram post becomes a product. The product name comes from the first line of the caption, and the price from the caption too. Put the price in the caption as "Giá 350k", "Giá: 350.000đ" or "$12.50". Posts without a price are imported as drafts.', 'gocnhakim-instagram-sync' ); ?></p>
+			<p><?php esc_html_e( 'Each Instagram post becomes a product. The product name comes from the first line of the caption, and the price from the caption too. Put the price in the caption as "Giá 350k", "Giá: 350.000đ" or "$12.50". Posts without a price are imported too, and show a contact label instead of a price.', 'gocnhakim-instagram-sync' ); ?></p>
 
 			<table class="widefat striped" style="max-width: 820px; margin-bottom: 24px;">
 				<tbody>
@@ -189,15 +189,6 @@ class GOCNHAKIM_IG_Admin {
 							</td>
 						</tr>
 						<tr>
-							<th scope="row"><?php esc_html_e( 'Publishing', 'gocnhakim-instagram-sync' ); ?></th>
-							<td>
-								<label>
-									<input type="checkbox" name="auto_publish" value="1" <?php checked( (int) $settings['auto_publish'], 1 ); ?>>
-									<?php esc_html_e( 'Publish products automatically when the caption has a price', 'gocnhakim-instagram-sync' ); ?>
-								</label>
-							</td>
-						</tr>
-						<tr>
 							<th scope="row"><label for="on_removed"><?php esc_html_e( 'When a post is deleted on Instagram', 'gocnhakim-instagram-sync' ); ?></label></th>
 							<td>
 								<select id="on_removed" name="on_removed">
@@ -261,7 +252,6 @@ class GOCNHAKIM_IG_Admin {
 
 		$frequency                = sanitize_key( self::post_text( 'frequency' ) );
 		$settings['frequency']    = in_array( $frequency, GOCNHAKIM_IG_Settings::FREQUENCIES, true ) ? $frequency : 'daily';
-		$settings['auto_publish'] = isset( $_POST['auto_publish'] ) ? 1 : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
 
 		$removed                = sanitize_key( self::post_text( 'on_removed' ) );
 		$settings['on_removed'] = in_array( $removed, GOCNHAKIM_IG_Settings::REMOVED_POLICIES, true ) ? $removed : 'draft';

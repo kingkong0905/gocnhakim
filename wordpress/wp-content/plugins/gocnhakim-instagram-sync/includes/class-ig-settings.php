@@ -29,7 +29,6 @@ class GOCNHAKIM_IG_Settings {
 			'token_issued_at' => 0,         // Official API only.
 			'ig_username'     => '',
 			'frequency'       => 'hourly',  // Each run reads every post again, so hourly costs about 24 times daily.
-			'auto_publish'    => 1,
 			'on_removed'      => 'draft',
 			'cf_enabled'      => 0,         // Upload product photos to Cloudflare Images and serve them from there.
 			'cf_account_id'   => '',

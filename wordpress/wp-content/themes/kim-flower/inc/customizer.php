@@ -38,6 +38,8 @@ function kim_flower_customizer_fields() {
 			'kf_label_related'     => __( 'Heading: other blog posts', 'kim-flower' ),
 			'kf_label_back_shop'   => __( 'Link: back to the shop', 'kim-flower' ),
 			'kf_label_back_blog'   => __( 'Link: back to the blog', 'kim-flower' ),
+			'kf_label_photo_prev' => __( 'Product page: previous photo button (screen readers)', 'kim-flower' ),
+			'kf_label_photo_next' => __( 'Product page: next photo button (screen readers)', 'kim-flower' ),
 			'kf_label_no_products' => __( 'Message when the shop has no products', 'kim-flower' ),
 			'kf_label_no_posts'    => __( 'Message when the blog has no posts', 'kim-flower' ),
 			'kf_label_404_title'   => __( 'Page not found: heading', 'kim-flower' ),

@@ -269,7 +269,6 @@ save_settings(
 		'gemini_enabled' => 1,
 		'gemini_api_key' => 'GEMINI-KEY',
 		'gemini_model'   => 'gemini-test',
-		'auto_publish'   => 1,
 		'on_removed'     => 'draft',
 	)
 );
@@ -307,7 +306,7 @@ $b = product_for( '1002' );
 check( 'S2 post B published with price 1250000', $b && 'publish' === $b->get_status() && '1250000' === $b->get_regular_price() );
 check( 'S2 post B has one gallery photo', $b && 1 === count( $b->get_gallery_image_ids() ) );
 $c = product_for( '1003' );
-check( 'S2 post C (video, no price) is a draft', $c && 'draft' === $c->get_status() );
+check( 'S2 post C (video, no price) is published', $c && 'publish' === $c->get_status() );
 check( 'S2 post C has a featured photo from its thumbnail', $c && $c->get_image_id() > 0 );
 
 echo '--- Scenario 3: same posts again, nothing changes ---' . PHP_EOL;
@@ -324,7 +323,7 @@ $report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S4 removed 0 (list was full)', 0 === $report['removed'] );
 check( 'S4 message says removals were skipped', false !== strpos( $report['message'], 'removals were skipped' ) );
 $c = product_for( '1003' );
-check( 'S4 post C not drafted by a partial list', $c && 'draft' === $c->get_status() && '' === (string) $c->get_meta( '_ig_removed_at' ) );
+check( 'S4 post C not removed by a partial list', $c && 'publish' === $c->get_status() && '' === (string) $c->get_meta( '_ig_removed_at' ) );
 
 echo '--- Scenario 5: the account is fully read, so a deleted post is drafted ---' . PHP_EOL;
 save_settings( array( 'apify_limit' => 50 ) );
@@ -516,7 +515,7 @@ $kept = GOCNHAKIM_IG_Gemini_Admin::apply_key( '', $base );
 check( 'S15 empty field keeps the saved key', is_array( $kept ) && 'OLD-KEY' === $kept['gemini_api_key'] );
 
 echo '--- Scenario 16: the shop lists products without a price, but not owner drafts ---' . PHP_EOL;
-// The product without a price comes through the sync, so it gets the sync's URL slug and draft flag.
+// The product without a price comes through the sync, so it gets the sync's URL slug and is published.
 $GLOBALS['apify']['items'][] = apify_item( '1907', 'Image', 'Hoa không giá thử' );
 ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 $auto = product_for( '1907' );

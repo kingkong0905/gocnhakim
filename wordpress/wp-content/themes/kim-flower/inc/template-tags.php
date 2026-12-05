@@ -40,6 +40,8 @@ function kf_text_defaults() {
 		'kf_label_related'     => 'Bài viết khác',
 		'kf_label_back_shop'   => 'Về cửa hàng',
 		'kf_label_back_blog'   => 'Về blog',
+		'kf_label_photo_prev' => 'Ảnh trước',
+		'kf_label_photo_next' => 'Ảnh sau',
 		'kf_label_no_products' => 'Chưa có sản phẩm.',
 		'kf_label_no_posts'    => 'Chưa có bài viết.',
 		'kf_label_404_title'   => 'Không tìm thấy trang',

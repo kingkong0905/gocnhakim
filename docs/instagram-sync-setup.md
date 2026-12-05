@@ -73,7 +73,7 @@ The first line becomes the product name. The price is read from anywhere in the 
 | `Price: $12.50` | 12.50 |
 | `120.000 VND` | 120,000 |
 
-Posts without a price are imported as drafts, and they go live when a price appears in the caption.
+Posts without a price are imported as published products. The shop shows the contact label (default: "Liên hệ") where the price would be, and the price appears once a caption has one.
 Hashtags become product tags. The second line of the caption is the short description on the shop page.
 
 ## Automatic sync
@@ -93,7 +93,7 @@ Hashtags become product tags. The second line of the caption is the short descri
 | The account has at least as many posts as the limit | Raise **Posts per sync** to include all posts. |
 | No Instagram access token is saved yet | Official API: paste the token and click **Save settings**. |
 | Instagram rejected the access token | Official API: the token expired or was revoked. Create a new one and save it. |
-| Product is a draft | The caption has no price. Add one (see the table above), then sync again. |
+| Product is a draft | The post was deleted on Instagram (see **When a post is deleted on Instagram**), or you drafted the product yourself. Products without a price are published. |
 | Image could not be imported | Sync again later. |
 
 ## What was tested

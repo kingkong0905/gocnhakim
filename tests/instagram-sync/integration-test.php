@@ -202,7 +202,6 @@ GOCNHAKIM_IG_Settings::update(
 			'provider'        => 'instagram',
 			'access_token'    => 'TEST-TOKEN',
 			'token_issued_at' => time(),
-			'auto_publish'    => 1,
 			'on_removed'      => 'draft',
 			'frequency'       => 'hourly',
 		)
@@ -238,8 +237,8 @@ check( 'S1 post B price is 1250000', $b && '1250000' === $b->get_regular_price()
 check( 'S1 post B has one gallery image', $b && 1 === count( $b->get_gallery_image_ids() ) );
 
 $c = product_for( '1003' );
-check( 'S1 post C (no price) is a draft', $c && 'draft' === $c->get_status() );
-check( 'S1 post C is flagged as auto-draft', $c && '1' === (string) $c->get_meta( '_ig_auto_draft' ) );
+check( 'S1 post C (no price) is published', $c && 'publish' === $c->get_status() );
+check( 'S1 post C has no auto-draft flag', '' === (string) $c->get_meta( '_ig_auto_draft' ) );
 check( 'S1 post C has a featured image from the video thumbnail', $c && $c->get_image_id() > 0 );
 check( 'S1 attachments are 4', 4 === attachment_count() );
 check( 'S1 products are 3', 3 === product_count() );
@@ -256,6 +255,11 @@ check( 'S2 products still 3', 3 === product_count() );
 echo '--- Scenario 3: price changes, C gets a price, B is deleted on Instagram ---' . PHP_EOL;
 $post_a['caption'] = "Bó hồng đỏ 🌹\nGiá: 400k\n#hoatuoi #hongdo";
 $post_c['caption'] = "Hoa cúc mới về\nGiá 90k";
+// An earlier sync drafted this product for lack of a price. Recreate that state, so the next sync must publish it.
+$legacy = product_for( '1003' );
+$legacy->set_status( 'draft' );
+$legacy->update_meta_data( '_ig_auto_draft', 1 );
+$legacy->save();
 $GLOBALS['ig']['pages'] = single_page( array( $post_a, $post_c ) );
 $report = run_sync();
 check( 'S3 status is ok', 'ok' === $report['status'] );

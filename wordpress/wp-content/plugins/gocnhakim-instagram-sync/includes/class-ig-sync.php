@@ -352,8 +352,8 @@ class GOCNHAKIM_IG_Sync {
 			$product->set_stock_status( 'instock' );
 			$product->set_catalog_visibility( 'visible' );
 			$product->update_meta_data( '_ig_media_id', $media_id );
-			$product->update_meta_data( '_ig_auto_draft', null === $price ? 1 : 0 );
-			$product->set_status( $this->wants_publish( $price ) ? 'publish' : 'draft' );
+			// Every imported post is published, with or without a price. A product without a price shows the contact label.
+			$product->set_status( 'publish' );
 		} elseif ( $product->get_meta( '_ig_removed_at' ) ) {
 			// The post is back. Restore the status it had before it was removed.
 			$previous = $product->get_meta( '_ig_prev_status' );
@@ -396,13 +396,9 @@ class GOCNHAKIM_IG_Sync {
 		}
 		$product->update_meta_data( '_ig_parsed_price', $price_key );
 
-		// A product that was drafted for lack of a price goes live once the caption gets one.
-		if ( ! $is_new
-			&& null !== $price
-			&& $this->settings['auto_publish']
-			&& $product->get_meta( '_ig_auto_draft' )
-			&& 'draft' === $product->get_status()
-		) {
+		// Products that an earlier sync drafted for lack of a price go live now. The flag is cleared, so a draft the
+		// owner makes later stays a draft.
+		if ( ! $is_new && $product->get_meta( '_ig_auto_draft' ) && 'draft' === $product->get_status() ) {
 			$product->set_status( 'publish' );
 			$product->update_meta_data( '_ig_auto_draft', 0 );
 			$changed = true;
@@ -755,14 +751,6 @@ class GOCNHAKIM_IG_Sync {
 			)
 		);
 		return $ids ? (int) $ids[0] : 0;
-	}
-
-	/**
-	 * @param string|null $price Parsed price, or null when the caption has none.
-	 * @return bool
-	 */
-	private function wants_publish( $price ) {
-		return null !== $price && (bool) $this->settings['auto_publish'];
 	}
 
 	/**

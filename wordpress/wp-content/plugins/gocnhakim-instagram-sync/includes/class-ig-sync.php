@@ -24,6 +24,8 @@ class GOCNHAKIM_IG_Sync {
 	const CRON_HOOK     = 'gocnhakim_ig_sync_cron';
 	const LOCK_KEY      = 'gocnhakim_ig_sync_lock';
 	const REPORT_OPTION = 'gocnhakim_ig_last_report';
+	const AVATAR_ID_OPTION   = 'gocnhakim_ig_avatar_id';   // Attachment ID of the synced profile photo.
+	const AVATAR_HASH_OPTION = 'gocnhakim_ig_avatar_hash'; // MD5 of that photo, to detect a change.
 	const MAX_PAGES     = 5;  // Official API: 5 pages of 50 posts. A longer feed skips removals.
 	const REFRESH_DAYS  = 30; // Official API: refresh the token once it is this old. A token lasts 60 days.
 
@@ -163,6 +165,82 @@ class GOCNHAKIM_IG_Sync {
 
 		$complete = count( $posts ) < $limit;
 		$this->process_items( $posts, $complete );
+		$this->sync_avatar();
+	}
+
+	/**
+	 * Copies the account's profile photo into the media library. The copy is replaced only when the photo changes.
+	 * The theme shows it through the option gocnhakim_ig_avatar_id. A failure here is a warning, not an error.
+	 *
+	 * @return void
+	 */
+	private function sync_avatar() {
+		$profile = GOCNHAKIM_IG_Apify::fetch_profile( $this->settings['apify_token'], $this->settings['apify_username'] );
+		if ( is_wp_error( $profile ) ) {
+			$this->report['errors'][] = __( 'Could not read the profile photo.', 'gocnhakim-instagram-sync' ) . ' ' . $profile->get_error_message();
+			return;
+		}
+		if ( '' === $profile['avatar_url'] ) {
+			return;
+		}
+
+		$response = wp_safe_remote_get( $profile['avatar_url'], array( 'timeout' => 30 ) );
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			$this->report['errors'][] = __( 'Could not download the profile photo.', 'gocnhakim-instagram-sync' );
+			return;
+		}
+
+		$type = wp_remote_retrieve_header( $response, 'content-type' );
+		if ( is_array( $type ) ) {
+			$type = reset( $type );
+		}
+		$ext  = self::extension_for( (string) $type );
+		$body = (string) wp_remote_retrieve_body( $response );
+		if ( '' === $ext || '' === $body ) {
+			$this->report['errors'][] = __( 'The profile photo is not a JPEG, PNG or WebP image.', 'gocnhakim-instagram-sync' );
+			return;
+		}
+
+		$hash = md5( $body );
+		if ( $hash === (string) get_option( self::AVATAR_HASH_OPTION, '' ) && (int) get_option( self::AVATAR_ID_OPTION, 0 ) > 0 ) {
+			return; // Same photo as last time.
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$tmp = wp_tempnam( 'ig-avatar' );
+		if ( ! $tmp || false === file_put_contents( $tmp, $body ) ) {
+			$this->report['errors'][] = __( 'Could not save the profile photo.', 'gocnhakim-instagram-sync' );
+			return;
+		}
+
+		$name          = '' !== $profile['full_name'] ? $profile['full_name'] : __( 'Instagram profile photo', 'gocnhakim-instagram-sync' );
+		$attachment_id = media_handle_sideload(
+			array(
+				'name'     => 'ig-avatar-' . substr( $hash, 0, 8 ) . '.' . $ext,
+				'tmp_name' => $tmp,
+			),
+			0,
+			$name
+		);
+		if ( is_wp_error( $attachment_id ) ) {
+			if ( file_exists( $tmp ) ) {
+				wp_delete_file( $tmp );
+			}
+			$this->report['errors'][] = __( 'Could not add the profile photo to the media library.', 'gocnhakim-instagram-sync' );
+			return;
+		}
+
+		$old = (int) get_option( self::AVATAR_ID_OPTION, 0 );
+		update_option( self::AVATAR_ID_OPTION, (int) $attachment_id, false );
+		update_option( self::AVATAR_HASH_OPTION, $hash, false );
+		if ( $old && $old !== (int) $attachment_id ) {
+			wp_delete_attachment( $old, true );
+		}
+
+		$this->report['message'] .= ' ' . __( 'Profile photo updated.', 'gocnhakim-instagram-sync' );
 	}
 
 	/**

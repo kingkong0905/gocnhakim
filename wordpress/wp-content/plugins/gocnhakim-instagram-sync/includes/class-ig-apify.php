@@ -1,9 +1,11 @@
 <?php
 /**
- * Reads Instagram posts with the Apify "Instagram Post Scraper" actor (apify/instagram-post-scraper).
+ * Reads Instagram data with Apify actors:
+ *  - apify/instagram-post-scraper: posts (captions, photos, prices).
+ *  - apify/instagram-profile-scraper: the account's profile photo and name.
  *
  * Needs an Apify API token and a public Instagram username. It needs no Meta app and no Instagram token.
- * Apify bills per returned post. Instagram's terms restrict scraping, so the scraper can be blocked or can
+ * Apify bills per returned item. Instagram's terms restrict scraping, so the scrapers can be blocked or can
  * stop working when Instagram changes its pages.
  *
  * Each post is mapped to the same shape the official Graph API returns (id, caption, media_type, media_url,
@@ -18,12 +20,13 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'GOCNHAKIM_IG_TESTS' ) ) {
 
 class GOCNHAKIM_IG_Apify {
 
-	const API       = 'https://api.apify.com/v2';
-	const ACTOR     = 'apify~instagram-post-scraper';
-	const MAX_LIMIT = 200;
+	const API           = 'https://api.apify.com/v2';
+	const POST_ACTOR    = 'apify~instagram-post-scraper';
+	const PROFILE_ACTOR = 'apify~instagram-profile-scraper';
+	const MAX_LIMIT     = 200;
 
 	/**
-	 * Runs the actor and returns the posts, newest first, in the Graph-style shape.
+	 * Runs the post scraper and returns the posts, newest first, in the Graph-style shape.
 	 *
 	 * @param string $token    Apify API token.
 	 * @param string $username Instagram username, with or without @.
@@ -33,40 +36,20 @@ class GOCNHAKIM_IG_Apify {
 	public static function fetch_posts( $token, $username, $limit ) {
 		$limit = max( 1, min( self::MAX_LIMIT, (int) $limit ) );
 
-		$response = wp_remote_post(
-			self::API . '/acts/' . self::ACTOR . '/run-sync-get-dataset-items',
+		$raw_items = self::run_actor(
+			self::POST_ACTOR,
+			$token,
 			array(
-				'timeout' => 280,
-				'headers' => array(
-					'Authorization' => 'Bearer ' . $token,
-					'Content-Type'  => 'application/json',
-				),
-				'body'    => wp_json_encode(
-					array(
-						'username'     => array( ltrim( trim( $username ), '@' ) ),
-						'resultsLimit' => $limit,
-					)
-				),
+				'username'     => array( self::clean_username( $username ) ),
+				'resultsLimit' => $limit,
 			)
 		);
-		if ( is_wp_error( $response ) ) {
-			return new WP_Error( 'gocnhakim_apify_http', __( 'Could not reach Apify. The run may have taken too long; try again.', 'gocnhakim-instagram-sync' ) );
-		}
-
-		$status = (int) wp_remote_retrieve_response_code( $response );
-		$body   = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-
-		if ( 200 !== $status && 201 !== $status ) {
-			$message = is_array( $body ) && isset( $body['error']['message'] ) ? (string) $body['error']['message'] : '';
-			/* translators: %d: HTTP status code */
-			return new WP_Error( 'gocnhakim_apify_api', '' !== $message ? $message : sprintf( __( 'Apify returned HTTP %d.', 'gocnhakim-instagram-sync' ), $status ) );
-		}
-		if ( ! is_array( $body ) ) {
-			return new WP_Error( 'gocnhakim_apify_bad_response', __( 'Apify sent an unreadable response.', 'gocnhakim-instagram-sync' ) );
+		if ( is_wp_error( $raw_items ) ) {
+			return $raw_items;
 		}
 
 		$posts = array();
-		foreach ( $body as $raw ) {
+		foreach ( $raw_items as $raw ) {
 			if ( is_array( $raw ) ) {
 				$post = self::map_post( $raw );
 				if ( null !== $post ) {
@@ -76,6 +59,29 @@ class GOCNHAKIM_IG_Apify {
 		}
 
 		return $posts;
+	}
+
+	/**
+	 * Reads the account's profile photo and name.
+	 *
+	 * @param string $token    Apify API token.
+	 * @param string $username Instagram username, with or without @.
+	 * @return array|WP_Error Array with avatar_url (may be '') and full_name.
+	 */
+	public static function fetch_profile( $token, $username ) {
+		$raw_items = self::run_actor(
+			self::PROFILE_ACTOR,
+			$token,
+			array(
+				'usernames' => array( self::clean_username( $username ) ),
+			)
+		);
+		if ( is_wp_error( $raw_items ) ) {
+			return $raw_items;
+		}
+
+		$first = isset( $raw_items[0] ) && is_array( $raw_items[0] ) ? $raw_items[0] : array();
+		return self::map_profile( $first );
 	}
 
 	/**
@@ -98,16 +104,36 @@ class GOCNHAKIM_IG_Apify {
 
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) || ! is_array( $body ) || empty( $body['data']['username'] ) ) {
-			return new WP_Error( 'gocnhakim_apify_token', __( 'Apify rejected the token. Copy it again from Apify > Settings > API & Integrations.', 'gocnhakim-instagram-sync' ) );
+			$apify_message = is_array( $body ) && isset( $body['error']['message'] ) ? (string) $body['error']['message'] : '';
+			$message       = __( 'Apify rejected the token. Copy it again from Apify > Settings > API & Integrations.', 'gocnhakim-instagram-sync' );
+			return new WP_Error( 'gocnhakim_apify_token', '' !== $apify_message ? $message . ' (' . $apify_message . ')' : $message );
 		}
 
 		return (string) $body['data']['username'];
 	}
 
 	/**
-	 * Maps one Apify dataset item to the Graph-style post shape.
+	 * Maps one profile item to the avatar URL and name.
 	 *
-	 * @param array $raw Item from the actor's dataset (see the actor's dataset schema).
+	 * @param array $raw Item from the profile actor's dataset.
+	 * @return array
+	 */
+	public static function map_profile( array $raw ) {
+		$avatar = self::string_of( $raw, 'profilePicUrlHD' );
+		if ( '' === $avatar ) {
+			$avatar = self::string_of( $raw, 'profilePicUrl' );
+		}
+
+		return array(
+			'avatar_url' => $avatar,
+			'full_name'  => self::string_of( $raw, 'fullName' ),
+		);
+	}
+
+	/**
+	 * Maps one post item to the Graph-style post shape.
+	 *
+	 * @param array $raw Item from the post actor's dataset.
 	 * @return array|null Null when the item has no usable ID.
 	 */
 	public static function map_post( array $raw ) {
@@ -116,11 +142,11 @@ class GOCNHAKIM_IG_Apify {
 			return null;
 		}
 
-		$type      = strtolower( self::string_of( $raw, 'type' ) );
-		$display   = self::string_of( $raw, 'displayUrl' );
-		$video     = self::string_of( $raw, 'videoUrl' );
-		$children  = self::children( $raw, $id );
-		$first     = self::first_image( $raw );
+		$type     = strtolower( self::string_of( $raw, 'type' ) );
+		$display  = self::string_of( $raw, 'displayUrl' );
+		$video    = self::string_of( $raw, 'videoUrl' );
+		$children = self::children( $raw, $id );
+		$first    = self::first_image( $raw );
 
 		$post = array(
 			'id'        => $id,
@@ -145,6 +171,53 @@ class GOCNHAKIM_IG_Apify {
 		}
 
 		return $post;
+	}
+
+	/**
+	 * Runs an Apify actor synchronously and returns its dataset items.
+	 *
+	 * @param string $actor Actor ID in the form owner~name.
+	 * @param string $token Apify API token.
+	 * @param array  $input Actor input.
+	 * @return array|WP_Error List of items.
+	 */
+	private static function run_actor( $actor, $token, array $input ) {
+		$response = wp_remote_post(
+			self::API . '/acts/' . $actor . '/run-sync-get-dataset-items',
+			array(
+				'timeout' => 280,
+				'headers' => array(
+					'Authorization' => 'Bearer ' . $token,
+					'Content-Type'  => 'application/json',
+				),
+				'body'    => wp_json_encode( $input ),
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error( 'gocnhakim_apify_http', __( 'Could not reach Apify. The run may have taken too long; try again.', 'gocnhakim-instagram-sync' ) );
+		}
+
+		$status = (int) wp_remote_retrieve_response_code( $response );
+		$body   = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+		if ( 200 !== $status && 201 !== $status ) {
+			$message = is_array( $body ) && isset( $body['error']['message'] ) ? (string) $body['error']['message'] : '';
+			/* translators: %d: HTTP status code */
+			return new WP_Error( 'gocnhakim_apify_api', '' !== $message ? $message : sprintf( __( 'Apify returned HTTP %d.', 'gocnhakim-instagram-sync' ), $status ) );
+		}
+		if ( ! is_array( $body ) ) {
+			return new WP_Error( 'gocnhakim_apify_bad_response', __( 'Apify sent an unreadable response.', 'gocnhakim-instagram-sync' ) );
+		}
+
+		return $body;
+	}
+
+	/**
+	 * @param string $username Instagram username, with or without @ or spaces.
+	 * @return string
+	 */
+	private static function clean_username( $username ) {
+		return ltrim( trim( (string) $username ), '@' );
 	}
 
 	/**

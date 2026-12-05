@@ -14,6 +14,7 @@ define( 'KIM_FLOWER_VERSION', '1.0.0' );
 require_once get_template_directory() . '/inc/icons.php';
 require_once get_template_directory() . '/inc/template-tags.php';
 require_once get_template_directory() . '/inc/customizer.php';
+require_once get_template_directory() . '/inc/avatar.php';
 
 function kim_flower_setup() {
 	load_theme_textdomain( 'kim-flower', get_template_directory() . '/languages' );

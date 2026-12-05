@@ -57,6 +57,10 @@ add_filter(
 		$path  = isset( $parts['path'] ) ? $parts['path'] : '';
 
 		if ( 'api.apify.com' === $host ) {
+			if ( false !== strpos( $path, 'instagram-profile-scraper' ) ) {
+				$profile = isset( $GLOBALS['apify']['profile'] ) ? $GLOBALS['apify']['profile'] : null;
+				return apify_json( null === $profile ? array() : array( $profile ) );
+			}
 			if ( false !== strpos( $path, '/run-sync-get-dataset-items' ) ) {
 				$GLOBALS['apify']['last_input'] = isset( $args['body'] ) ? json_decode( $args['body'], true ) : null;
 				$GLOBALS['apify']['last_auth']  = isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '';
@@ -75,6 +79,15 @@ add_filter(
 
 		if ( 'scontent.cdninstagram.com' === $host ) {
 			$GLOBALS['apify']['image_fetches']++;
+			if ( false !== strpos( $path, 'avatar' ) ) {
+				return array(
+					'headers'  => array( 'content-type' => 'image/png' ),
+					'body'     => false !== strpos( $path, 'avatar2' ) ? $png . 'x' : $png,
+					'response' => array( 'code' => 200, 'message' => 'OK' ),
+					'cookies'  => array(),
+					'filename' => null,
+				);
+			}
 			return array(
 				'headers'  => array( 'content-type' => 'image/png' ),
 				'body'     => $png,
@@ -265,6 +278,36 @@ $report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 $a                         = product_for( '1001' );
 check( 'S8 post A still trashed', $a && 'trash' === $a->get_status() );
 check( 'S8 no new product for post A', 1 === count( get_posts( array( 'post_type' => 'product', 'post_status' => array_keys( get_post_stati() ), 'meta_key' => '_ig_media_id', 'meta_value' => '1001', 'fields' => 'ids', 'posts_per_page' => -1, 'no_found_rows' => true ) ) ) );
+
+echo '--- Scenario 9: the profile photo is synced ---' . PHP_EOL;
+$GLOBALS['apify']['profile'] = array(
+	'username'        => 'kim.officialforwork',
+	'fullName'        => 'Kim Flower',
+	'profilePicUrl'   => 'https://scontent.cdninstagram.com/avatar.jpg',
+	'profilePicUrlHD' => 'https://scontent.cdninstagram.com/avatar.png',
+);
+$GLOBALS['apify']['items'] = array( $post_a, $post_b );
+save_settings( array( 'apify_limit' => 50 ) );
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S9 status is ok (got ' . $report['status'] . ': ' . $report['message'] . ')', 'ok' === $report['status'] );
+check( 'S9 message says the photo was updated', false !== strpos( $report['message'], 'Profile photo updated' ) );
+$avatar_id = (int) get_option( 'gocnhakim_ig_avatar_id', 0 );
+check( 'S9 avatar is an image in the media library', $avatar_id > 0 && wp_attachment_is_image( $avatar_id ) );
+check( 'S9 theme shows the synced photo', wp_get_attachment_url( $avatar_id ) === get_theme_mod( 'kf_avatar' ) );
+
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S9 same photo again: same attachment, no update', $avatar_id === (int) get_option( 'gocnhakim_ig_avatar_id', 0 ) && false === strpos( $report['message'], 'Profile photo updated' ) );
+
+$GLOBALS['apify']['profile']['profilePicUrlHD'] = 'https://scontent.cdninstagram.com/avatar2.png';
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$new_id = (int) get_option( 'gocnhakim_ig_avatar_id', 0 );
+check( 'S9 changed photo: new attachment', $new_id > 0 && $new_id !== $avatar_id );
+check( 'S9 changed photo: old attachment removed', null === get_post( $avatar_id ) );
+
+set_theme_mod( 'kf_avatar', 'https://example.test/custom.png' );
+check( 'S9 a photo uploaded in the Customizer wins', 'https://example.test/custom.png' === get_theme_mod( 'kf_avatar' ) );
+remove_theme_mod( 'kf_avatar' );
+check( 'S9 without a Customizer photo, the synced photo is shown', wp_get_attachment_url( $new_id ) === get_theme_mod( 'kf_avatar' ) );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

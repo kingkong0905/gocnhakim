@@ -24,6 +24,9 @@ RUN echo "${WOOCOMMERCE_SHA256}  /tmp/woocommerce.zip" | sha256sum -c - \
 COPY gocnhakim-entrypoint.sh /usr/local/bin/gocnhakim-entrypoint.sh
 RUN chmod +x /usr/local/bin/gocnhakim-entrypoint.sh
 
+# Changes the site address from inside the container: php /usr/local/bin/update-domain.php --dry-run
+COPY tools/update-domain.php /usr/local/bin/update-domain.php
+
 # Setting ENTRYPOINT clears the base image's CMD, so CMD is set again here.
 ENTRYPOINT ["gocnhakim-entrypoint.sh"]
 CMD ["apache2-foreground"]

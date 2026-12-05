@@ -14,6 +14,9 @@ ARG WOOCOMMERCE_SHA256=1502600c738840f7f9ebfa2f11e1aaff087221a5fc5a2006c51be2d87
 # --chown sets the owner in the same layer. A separate "RUN chown -R" would copy the whole folder again.
 COPY --chown=www-data:www-data wp-content/ /usr/src/gocnhakim/wp-content/
 
+# Files for the site root, such as Google's HTML verification file. The entrypoint copies them to /var/www/html.
+COPY --chown=www-data:www-data googleaa99c686573c7e04.html /usr/src/gocnhakim/site/googleaa99c686573c7e04.html
+
 ADD https://downloads.wordpress.org/plugin/woocommerce.${WOOCOMMERCE_VERSION}.zip /tmp/woocommerce.zip
 RUN echo "${WOOCOMMERCE_SHA256}  /tmp/woocommerce.zip" | sha256sum -c - \
  && php -r '$z = new ZipArchive(); if ($z->open("/tmp/woocommerce.zip") !== true) { exit(1); } $z->extractTo("/usr/src/gocnhakim/wp-content/plugins"); $z->close();' \

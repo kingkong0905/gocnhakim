@@ -89,6 +89,12 @@ function kim_flower_scripts_in_footer() {
 			$scripts->add_data( $handle, 'group', 1 );
 		}
 	}
+	// Scripts that need jQuery move too. Otherwise WordPress keeps jQuery in the head for them.
+	foreach ( $scripts->registered as $handle => $script ) {
+		if ( in_array( 'jquery', (array) $script->deps, true ) ) {
+			$scripts->add_data( $handle, 'group', 1 );
+		}
+	}
 }
 add_action( 'wp_enqueue_scripts', 'kim_flower_scripts_in_footer', 100 );
 

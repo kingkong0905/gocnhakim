@@ -32,7 +32,8 @@ function kf_text_defaults() {
 		'kf_label_products'    => 'sản phẩm',
 		'kf_label_followers'   => 'người theo dõi',
 		'kf_label_buy'         => 'Mua ngay',
-		'kf_label_order_hint'  => 'Mở Instagram để đặt hoa',
+		'kf_label_order_hint'  => 'Chọn Mua ngay để đặt hoa',
+		'kf_label_contact'     => 'Liên hệ',
 		'kf_label_view'        => 'Xem bó hoa này',
 		'kf_label_other'       => 'Những bó hoa khác',
 		'kf_label_related'     => 'Bài viết khác',
@@ -112,6 +113,19 @@ function kf_blog_url() {
 }
 
 /**
+ * Link of a product card: the product page, or the Instagram post for a product that is still a draft.
+ *
+ * @param WC_Product $product Product.
+ * @return string
+ */
+function kf_card_url( $product ) {
+	if ( 'draft' === $product->get_status() ) {
+		return kf_order_url( $product->get_id() );
+	}
+	return get_permalink( $product->get_id() );
+}
+
+/**
  * Where "buy now" goes: the Instagram post the product was imported from.
  *
  * @param int $product_id Product ID.
@@ -160,7 +174,7 @@ function kf_product_image( $product_id, $size, $alt, $class ) {
  */
 function kf_price_html( $product ) {
 	if ( ! $product || '' === (string) $product->get_price() ) {
-		return '';
+		return esc_html( kf_text( 'kf_label_contact' ) );
 	}
 	return wc_price( (float) $product->get_price() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes.
 }
@@ -189,7 +203,7 @@ function kf_product_card( $product, $compact = false ) {
 	$subtitle = kf_subtitle( $product );
 	?>
 	<article class="min-w-0">
-		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( get_permalink( $id ) ); ?>">
+		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( kf_card_url( $product ) ); ?>">
 			<?php kf_product_image( $id, 'large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105' ); ?>
 		</a>
 		<div class="p-2">

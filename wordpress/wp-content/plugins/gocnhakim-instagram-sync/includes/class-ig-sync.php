@@ -363,8 +363,22 @@ class GOCNHAKIM_IG_Sync {
 		if ( $is_new || $product->get_meta( '_ig_caption_hash' ) !== $hash ) {
 			$changed = true;
 		}
-		$product->set_name( $title );
-		$product->set_description( $this->description_html( $caption, $permalink ) );
+		// Gemini's name and description stay while the caption is unchanged. A changed caption brings back the caption's text.
+		$kept = ! $is_new && $product->get_meta( '_kf_gemini_caption_hash' ) === $hash;
+		$name = $title;
+		if ( $kept && '' !== (string) $product->get_meta( '_kf_gemini_title' ) ) {
+			$name = (string) $product->get_meta( '_kf_gemini_title' );
+		}
+		$description = $this->description_html( $caption, $permalink );
+		if ( $kept && '' !== (string) $product->get_meta( '_kf_gemini_description' ) ) {
+			$description = $this->gemini_description_html( (string) $product->get_meta( '_kf_gemini_description' ), $permalink );
+		}
+		if ( ! $is_new && ! $kept ) {
+			$product->delete_meta_data( '_kf_gemini_title' );
+			$product->delete_meta_data( '_kf_gemini_description' );
+		}
+		$product->set_name( $name );
+		$product->set_description( $description );
 		$product->set_short_description( $this->short_text( $caption ) );
 		$product->update_meta_data( '_ig_caption_hash', $hash );
 		$tags_changed = true;
@@ -735,6 +749,22 @@ class GOCNHAKIM_IG_Sync {
 	 */
 	private function wants_publish( $price ) {
 		return null !== $price && (bool) $this->settings['auto_publish'];
+	}
+
+	/**
+	 * Gemini's description as HTML, plus the link back to the post.
+	 *
+	 * @param string $text      Description text.
+	 * @param string $permalink Instagram post link.
+	 * @return string
+	 */
+	private function gemini_description_html( $text, $permalink ) {
+		$html = wp_kses_post( wpautop( esc_html( $text ) ) );
+		if ( '' !== $permalink ) {
+			$html .= '<p><a href="' . esc_url( $permalink ) . '" target="_blank" rel="noopener">'
+				. esc_html__( 'View on Instagram', 'gocnhakim-instagram-sync' ) . '</a></p>';
+		}
+		return $html;
 	}
 
 	/**

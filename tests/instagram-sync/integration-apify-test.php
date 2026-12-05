@@ -78,6 +78,21 @@ add_filter(
 		}
 
 		if ( 'generativelanguage.googleapis.com' === $host ) {
+			if ( false === strpos( $path, ':generateContent' ) ) {
+				$key = isset( $args['headers']['x-goog-api-key'] ) ? $args['headers']['x-goog-api-key'] : '';
+				if ( 'BAD-KEY' === $key ) {
+					return apify_json( array( 'error' => array( 'message' => 'API key not valid' ) ), 400 );
+				}
+				return apify_json(
+					array(
+						'models' => array(
+							array( 'name' => 'models/gemini-test', 'supportedGenerationMethods' => array( 'generateContent' ) ),
+							array( 'name' => 'models/embed-test', 'supportedGenerationMethods' => array( 'embedContent' ) ),
+						),
+					)
+				);
+			}
+
 			$GLOBALS['apify']['gemini_calls'][] = array(
 				'key'  => isset( $args['headers']['x-goog-api-key'] ) ? $args['headers']['x-goog-api-key'] : '',
 				'body' => isset( $args['body'] ) ? (string) $args['body'] : '',
@@ -100,7 +115,7 @@ add_filter(
 						array(
 							'content' => array(
 								'parts' => array(
-									array( 'text' => wp_json_encode( array( 'slug' => $slug . $suffix, 'seo_title' => 'Tiêu đề SEO ' . $slug . $suffix, 'seo_description' => 'Mô tả SEO cho ' . $slug . $suffix, 'alt_text' => 'Ảnh ' . $slug . $suffix ) ) ),
+									array( 'text' => wp_json_encode( array( 'slug' => $slug . $suffix, 'title' => 'Tên Gemini ' . $slug . $suffix, 'description' => 'Mô tả Gemini ' . $slug . $suffix, 'seo_title' => 'Tiêu đề SEO ' . $slug . $suffix, 'seo_description' => 'Mô tả SEO cho ' . $slug . $suffix, 'alt_text' => 'Ảnh ' . $slug . $suffix ) ) ),
 								),
 							),
 						),
@@ -470,6 +485,7 @@ $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S13 product name follows the caption', 'Bó hồng đỏ nhung' === product_for( '1001' )->get_name() );
 check( 'S13 product tags follow the caption', in_array( 'hongdo', wp_get_object_terms( product_for( '1001' )->get_id(), 'product_tag', array( 'fields' => 'slugs' ) ), true ) );
 check( 'S13 re-sync creates no products', $before === product_count() );
+check( 'S13 caption text back on the product after the caption changed', false === strpos( (string) product_for( '1001' )->get_description(), 'Mô tả Gemini' ) );
 
 echo '--- Scenario 14: the Gemini button updates the URL of existing products ---' . PHP_EOL;
 $GLOBALS['apify']['gemini_suffix'] = '-v2';
@@ -478,8 +494,58 @@ unset( $GLOBALS['apify']['gemini_suffix'] );
 check( 'S14 every live Instagram product updated (4)', is_array( $result ) && 4 === $result['updated'] && 0 === $result['failed'] );
 check( 'S14 post A URL updated', 'bo-hong-do-nhung-v2' === product_for( '1001' )->get_slug() );
 check( 'S14 SEO title updated', 'Tiêu đề SEO bo-hong-do-nhung-v2' === (string) product_for( '1001' )->get_meta( '_kf_seo_title' ) );
-check( 'S14 product name not changed by the URL update', 'Bó hồng đỏ nhung' === product_for( '1001' )->get_name() );
+check( 'S14 product name updated by Gemini', 'Tên Gemini bo-hong-do-nhung-v2' === product_for( '1001' )->get_name() );
+check( 'S14 product description updated by Gemini', false !== strpos( (string) product_for( '1001' )->get_description(), 'Mô tả Gemini bo-hong-do-nhung-v2' ) );
+( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S14 a sync keeps the Gemini name while the caption is unchanged', 'Tên Gemini bo-hong-do-nhung-v2' === product_for( '1001' )->get_name() );
+check( 'S14 a sync keeps the Gemini description while the caption is unchanged', false !== strpos( (string) product_for( '1001' )->get_description(), 'Mô tả Gemini bo-hong-do-nhung-v2' ) );
 check( 'S14 trashed copies are not touched', 'trash' === get_post_status( $dup->get_id() ) );
+
+echo '--- Scenario 15: a typed Gemini key loads its models when saved ---' . PHP_EOL;
+$models = GOCNHAKIM_IG_Gemini::check( 'GEMINI-KEY' );
+check( 'S15 models listed for a good key (text models only)', array( 'gemini-test' ) === $models );
+$base                   = GOCNHAKIM_IG_Settings::get();
+$base['gemini_api_key'] = 'OLD-KEY';
+$base['gemini_model']   = '';
+$applied                = GOCNHAKIM_IG_Gemini_Admin::apply_key( 'GEMINI-KEY', $base );
+check( 'S15 typed key saved and first model chosen', is_array( $applied ) && 'GEMINI-KEY' === $applied['gemini_api_key'] && 'gemini-test' === $applied['gemini_model'] );
+$rejected = GOCNHAKIM_IG_Gemini_Admin::apply_key( 'BAD-KEY', $base );
+check( 'S15 rejected key is not saved and the error is returned', is_wp_error( $rejected ) && 'OLD-KEY' === $base['gemini_api_key'] );
+$kept = GOCNHAKIM_IG_Gemini_Admin::apply_key( '', $base );
+check( 'S15 empty field keeps the saved key', is_array( $kept ) && 'OLD-KEY' === $kept['gemini_api_key'] );
+
+echo '--- Scenario 16: the shop lists products without a price, but not owner drafts ---' . PHP_EOL;
+$auto = new WC_Product_Simple();
+$auto->set_name( 'Hoa không giá thử' );
+$auto->set_status( 'draft' );
+$auto->save();
+$auto->update_meta_data( '_ig_media_id', '1900' );
+$auto->update_meta_data( '_ig_auto_draft', 1 );
+$auto->update_meta_data( '_ig_timestamp', time() + 100000 );
+$auto->save();
+$manual = new WC_Product_Simple();
+$manual->set_name( 'Bản nháp của chủ' );
+$manual->set_status( 'draft' );
+$manual->save();
+$manual->update_meta_data( '_ig_media_id', '1901' );
+$manual->update_meta_data( '_ig_timestamp', time() + 200000 );
+$manual->save();
+$listed = wp_list_pluck( kf_shop_query( array( 'posts_per_page' => 50 ) )->posts, 'ID' );
+check( 'S16 product without a price is listed', in_array( $auto->get_id(), $listed, true ) );
+check( 'S16 owner draft is not listed', ! in_array( $manual->get_id(), $listed, true ) );
+check( 'S16 product without a price shows the contact label', false !== strpos( kf_price_html( $auto ), 'Liên hệ' ) );
+check( 'S16 draft card links to the Instagram post, not the draft page', kf_card_url( $auto ) === kf_order_url( $auto->get_id() ) );
+
+echo '--- Scenario 17: the Gemini button records each failure with its reason ---' . PHP_EOL;
+$GLOBALS['apify']['gemini_fail'] = true;
+$failed_run                      = GOCNHAKIM_IG_Gemini_Admin::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+$GLOBALS['apify']['gemini_fail'] = false;
+check( 'S17 every failure counted (6 live products)', is_array( $failed_run ) && 6 === $failed_run['failed'] && 0 === $failed_run['updated'] );
+echo 'S17 detail: ' . json_encode( is_array( $failed_run ) ? array( 'failed' => $failed_run['failed'], 'updated' => $failed_run['updated'], 'first' => $failed_run['errors'][0]['message'] ?? null ) : $failed_run, JSON_UNESCAPED_UNICODE ) . PHP_EOL;
+check( 'S17 each failure has the reason from Google', is_array( $failed_run ) && false !== strpos( $failed_run['errors'][0]['message'], 'Quota exceeded' ) );
+$stored = get_option( GOCNHAKIM_IG_Gemini_Admin::ERRORS_OPTION, array() );
+check( 'S17 failures are kept for the Gemini page (6)', is_array( $stored ) && 6 === count( $stored ) && false !== strpos( $stored[0]['message'], 'Quota exceeded' ) );
+check( 'S17 failed products keep their URL', 'bo-hong-do-nhung-v2' === product_for( '1001' )->get_slug() );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

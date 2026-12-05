@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class GOCNHAKIM_IG_Gemini_Admin {
 
 	const PAGE = 'gocnhakim-gemini';
+	const ERRORS_OPTION = 'gocnhakim_gemini_last_errors';
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'add_menu' ) );
@@ -49,7 +50,7 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Gemini Product URLs', 'gocnhakim-instagram-sync' ); ?></h1>
 			<p><?php esc_html_e( 'When this is on, each new product gets a URL made from its photo and Instagram caption, for example /product/hoa-huong-duong-vang/. The sync keeps the URL of existing products, so links do not change, unless you use the update button below.', 'gocnhakim-instagram-sync' ); ?></p>
-			<p><?php esc_html_e( 'Get an API key from Google AI Studio (aistudio.google.com) and paste it below. Each product sends its photo and caption to Google.', 'gocnhakim-instagram-sync' ); ?></p>
+			<p><?php esc_html_e( 'Get an API key from Google AI Studio (aistudio.google.com) and paste it below, then click Save settings. The model list loads from the key you paste. Each product sends its photo and caption to Google.', 'gocnhakim-instagram-sync' ); ?></p>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width: 820px;">
 				<input type="hidden" name="action" value="gocnhakim_gemini_save">
@@ -104,6 +105,25 @@ class GOCNHAKIM_IG_Gemini_Admin {
 				</form>
 			</div>
 			<p class="description" style="max-width: 820px;"><?php esc_html_e( 'This rewrites the URL, SEO title, meta description and photo alt text of every product that came from Instagram, using its photo and caption. The product name is not changed: the sync copies the name from the caption. Old product links stop working unless WordPress redirects them.', 'gocnhakim-instagram-sync' ); ?></p>
+			<?php
+			$last_errors = get_option( self::ERRORS_OPTION, array() );
+			if ( ! empty( $last_errors ) ) :
+				?>
+				<h2><?php esc_html_e( 'Last URL update errors', 'gocnhakim-instagram-sync' ); ?></h2>
+				<p class="description"><?php echo esc_html( sprintf( /* translators: %d: number of errors */ __( '%d failures. Each one is also written to the server log (docker logs).', 'gocnhakim-instagram-sync' ), count( $last_errors ) ) ); ?></p>
+				<table class="widefat striped" style="max-width: 820px;">
+					<thead><tr><th><?php esc_html_e( 'Time', 'gocnhakim-instagram-sync' ); ?></th><th><?php esc_html_e( 'Product', 'gocnhakim-instagram-sync' ); ?></th><th><?php esc_html_e( 'Reason', 'gocnhakim-instagram-sync' ); ?></th></tr></thead>
+					<tbody>
+					<?php foreach ( $last_errors as $row ) : ?>
+						<tr>
+							<td><?php echo esc_html( wp_date( 'Y-m-d H:i:s', (int) $row['time'] ) ); ?></td>
+							<td><a href="<?php echo esc_url( (string) get_edit_post_link( (int) $row['product'] ) ); ?>"><?php echo esc_html( $row['name'] ); ?></a></td>
+							<td><?php echo esc_html( $row['message'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
 		</div>
 		<?php
 	}
@@ -115,13 +135,51 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		$settings['gemini_enabled'] = isset( $_POST['gemini_enabled'] ) ? 1 : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
 		$settings['gemini_model']   = self::post_text( 'gemini_model' );
 
-		$key = self::post_text( 'gemini_api_key' );
-		if ( '' !== $key ) {
-			$settings['gemini_api_key'] = $key;
+		$typed  = self::post_text( 'gemini_api_key' );
+		$result = self::apply_key( $typed, $settings );
+		if ( is_wp_error( $result ) ) {
+			self::back( 'error', __( 'The API key was not saved.', 'gocnhakim-instagram-sync' ) . ' ' . $result->get_error_message() );
 		}
 
-		GOCNHAKIM_IG_Settings::update( $settings );
+		GOCNHAKIM_IG_Settings::update( $result );
+
+		if ( '' !== $typed ) {
+			$count = count( (array) get_option( GOCNHAKIM_IG_Gemini::MODELS_META, array() ) );
+			/* translators: %d: number of models */
+			self::back( 'success', sprintf( __( 'API key saved. Found %d models. Pick one and save again if needed.', 'gocnhakim-instagram-sync' ), $count ) );
+		}
+
 		self::back( 'success', __( 'Gemini settings saved.', 'gocnhakim-instagram-sync' ) );
+	}
+
+	/**
+	 * Checks a typed API key and loads its models. Returns the settings to save. An empty key keeps the saved key.
+	 * A key that Google rejects is not saved, and the error is returned.
+	 *
+	 * @param string $typed    Key typed in the form, or '' to keep the saved key.
+	 * @param array  $settings Settings as they are now.
+	 * @return array|WP_Error
+	 */
+	public static function apply_key( $typed, array $settings ) {
+		if ( '' === $typed ) {
+			return $settings;
+		}
+
+		$models = GOCNHAKIM_IG_Gemini::check( $typed );
+		if ( is_wp_error( $models ) ) {
+			return $models;
+		}
+		if ( empty( $models ) ) {
+			return new WP_Error( 'gocnhakim_gemini_nomodels', __( 'This key has no models that can generate text.', 'gocnhakim-instagram-sync' ) );
+		}
+
+		update_option( GOCNHAKIM_IG_Gemini::MODELS_META, $models, false );
+		$settings['gemini_api_key'] = $typed;
+		if ( '' === $settings['gemini_model'] || ! in_array( $settings['gemini_model'], $models, true ) ) {
+			$settings['gemini_model'] = (string) reset( $models );
+		}
+
+		return $settings;
 	}
 
 	public static function handle_models() {
@@ -162,10 +220,11 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		}
 
 		/* translators: 1: products updated, 2: products that failed */
-		self::back(
-			$result['failed'] ? 'error' : 'success',
-			sprintf( __( 'Updated %1$d products (URL and SEO). %2$d failed.', 'gocnhakim-instagram-sync' ), $result['updated'], $result['failed'] )
-		);
+		$text = sprintf( __( 'Updated %1$d products (URL and SEO). %2$d failed.', 'gocnhakim-instagram-sync' ), $result['updated'], $result['failed'] );
+		if ( ! empty( $result['errors'] ) ) {
+			$text .= ' ' . __( 'First error:', 'gocnhakim-instagram-sync' ) . ' ' . $result['errors'][0]['message'];
+		}
+		self::back( $result['failed'] ? 'error' : 'success', $text );
 	}
 
 	/**
@@ -197,6 +256,7 @@ class GOCNHAKIM_IG_Gemini_Admin {
 
 		$updated = 0;
 		$failed  = 0;
+		$errors  = array();
 		foreach ( $ids as $id ) {
 			$product = wc_get_product( $id );
 			if ( ! $product ) {
@@ -205,8 +265,14 @@ class GOCNHAKIM_IG_Gemini_Admin {
 
 			$caption = wp_strip_all_tags( (string) $product->get_description() );
 			$content = GOCNHAKIM_IG_Gemini::product_content( $product->get_image_id(), $caption, $product->get_name(), $settings );
-			if ( is_wp_error( $content ) || '' === $content['slug'] ) {
+			if ( is_wp_error( $content ) ) {
 				++$failed;
+				$errors[] = self::error_row( $product, $content->get_error_message() );
+				continue;
+			}
+			if ( '' === $content['slug'] ) {
+				++$failed;
+				$errors[] = self::error_row( $product, __( 'Gemini returned no URL for this product.', 'gocnhakim-instagram-sync' ) );
 				continue;
 			}
 
@@ -214,10 +280,35 @@ class GOCNHAKIM_IG_Gemini_Admin {
 			++$updated;
 		}
 
+		if ( $errors ) {
+			update_option( self::ERRORS_OPTION, array_slice( $errors, 0, 50 ), false );
+		} else {
+			delete_option( self::ERRORS_OPTION );
+		}
+
 		return array(
 			'updated' => $updated,
 			'failed'  => $failed,
+			'errors'  => $errors,
 		);
+	}
+
+	/**
+	 * One failure: written to the server log and kept for the Gemini page.
+	 *
+	 * @param WC_Product $product Product.
+	 * @param string     $message Reason.
+	 * @return array
+	 */
+	private static function error_row( $product, $message ) {
+		$row = array(
+			'time'    => time(),
+			'product' => $product->get_id(),
+			'name'    => $product->get_name(),
+			'message' => $message,
+		);
+		error_log( 'gocnhakim Gemini: product ' . $row['product'] . ' (' . $row['name'] . '): ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- server log for the admin.
+		return $row;
 	}
 
 	/**

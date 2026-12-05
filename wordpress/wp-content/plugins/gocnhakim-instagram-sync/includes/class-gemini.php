@@ -17,6 +17,9 @@ class GOCNHAKIM_IG_Gemini {
 	const API         = 'https://generativelanguage.googleapis.com/v1beta';
 	const MODELS_META = 'gocnhakim_gemini_models';
 	const MAX_IMAGE   = 4000000; // Bytes. Larger photos are sent without the image.
+	const MIN_INTERVAL = 4;      // Seconds between two requests. Free-tier quotas limit requests per minute.
+
+	private static $last_request = 0.0;
 
 	/**
 	 * @param array $settings Plugin settings.
@@ -80,6 +83,8 @@ class GOCNHAKIM_IG_Gemini {
 				'text' => "Write search-friendly content for this flower shop product page. The shop sells flowers in Vietnam.\n"
 					. "Look at the photo and read the Instagram caption. Describe the flowers and colours you see.\n\n"
 					. "Reply with JSON only, with these keys:\n"
+					. "- title: product name in Vietnamese with accents, 3 to 8 words, no price, no hashtags, no emoji.\n"
+					. "- description: product description in Vietnamese with accents, 2 to 4 short sentences about the flowers, colours and occasions; no price, no hashtags, no emoji.\n"
 					. "- slug: URL slug, lowercase ASCII letters, digits and hyphens only, 3 to 6 words, no accents, no store name, no price.\n"
 					. "- seo_title: page title in Vietnamese with accents, at most 60 characters, starting with the product name.\n"
 					. "- seo_description: meta description in Vietnamese with accents, at most 155 characters, describing the bouquet and how to order.\n"
@@ -92,6 +97,8 @@ class GOCNHAKIM_IG_Gemini {
 		if ( null !== $image ) {
 			$parts[] = array( 'inline_data' => $image );
 		}
+
+		self::throttle();
 
 		$response = wp_remote_post(
 			self::API . '/models/' . rawurlencode( $model ) . ':generateContent',
@@ -118,7 +125,11 @@ class GOCNHAKIM_IG_Gemini {
 		}
 
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
-		if ( 200 !== (int) wp_remote_retrieve_response_code( $response ) || ! is_array( $body ) ) {
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( 429 === $code ) {
+			return new WP_Error( 'gocnhakim_gemini_limit', self::error_message( $body, __( 'Google limit reached (too many requests). Wait a minute, then try again.', 'gocnhakim-instagram-sync' ) ) );
+		}
+		if ( 200 !== $code || ! is_array( $body ) ) {
 			return new WP_Error( 'gocnhakim_gemini_request', self::error_message( $body, __( 'Gemini did not return content.', 'gocnhakim-instagram-sync' ) ) );
 		}
 
@@ -126,16 +137,28 @@ class GOCNHAKIM_IG_Gemini {
 	}
 
 	/**
-	 * Saves Gemini's content on a product: the URL slug, the SEO title and meta description, and the alt text of the
+	 * Saves Gemini's content on a product: the name, the URL slug, the SEO title and meta description, and the alt text
+	 * of the
 	 * product photo. Fields that Gemini left empty are not changed.
 	 *
 	 * @param WC_Product $product Product.
 	 * @param array      $content From product_content().
 	 */
 	public static function store( $product, array $content ) {
+		if ( '' !== $content['title'] ) {
+			$product->set_name( $content['title'] );
+			$product->update_meta_data( '_kf_gemini_title', $content['title'] );
+			// The title stays until the Instagram caption changes, so the next sync keeps it.
+			$product->update_meta_data( '_kf_gemini_caption_hash', (string) $product->get_meta( '_ig_caption_hash' ) );
+		}
 		if ( '' !== $content['slug'] ) {
 			$product->set_slug( $content['slug'] );
 			$product->update_meta_data( '_gemini_slug', $content['slug'] );
+		}
+		if ( '' !== $content['description'] ) {
+			$product->set_description( self::description_html( $content['description'], (string) $product->get_meta( '_ig_permalink' ) ) );
+			$product->update_meta_data( '_kf_gemini_description', $content['description'] );
+			$product->update_meta_data( '_kf_gemini_caption_hash', (string) $product->get_meta( '_ig_caption_hash' ) );
 		}
 		if ( '' !== $content['seo_title'] ) {
 			$product->update_meta_data( '_kf_seo_title', $content['seo_title'] );
@@ -149,6 +172,32 @@ class GOCNHAKIM_IG_Gemini {
 		if ( $image_id && '' !== $content['alt_text'] ) {
 			update_post_meta( $image_id, '_wp_attachment_image_alt', $content['alt_text'] );
 		}
+	}
+
+	/**
+	 * Waits so that requests are at least MIN_INTERVAL seconds apart.
+	 */
+	private static function throttle() {
+		$wait = self::MIN_INTERVAL - ( microtime( true ) - self::$last_request );
+		if ( $wait > 0 ) {
+			usleep( (int) ( $wait * 1000000 ) );
+		}
+		self::$last_request = microtime( true );
+	}
+
+	/**
+	 * Gemini's description as HTML, plus the link back to the Instagram post.
+	 *
+	 * @param string $text      Description text.
+	 * @param string $permalink Instagram post link.
+	 * @return string
+	 */
+	public static function description_html( $text, $permalink ) {
+		$html = wp_kses_post( wpautop( esc_html( $text ) ) );
+		if ( '' !== $permalink ) {
+			$html .= '<p><a href="' . esc_url( $permalink ) . '" target="_blank" rel="noopener">' . esc_html__( 'View on Instagram', 'gocnhakim-instagram-sync' ) . '</a></p>';
+		}
+		return $html;
 	}
 
 	/**
@@ -217,6 +266,8 @@ class GOCNHAKIM_IG_Gemini {
 		$slug = substr( trim( preg_replace( '/[\s-]+/', '-', $slug ), '-' ), 0, 60 );
 
 		return array(
+			'title'           => self::clean_text( $decoded['title'] ?? '', 80 ),
+			'description'     => self::clean_text( $decoded['description'] ?? '', 600 ),
 			'slug'            => $slug,
 			'seo_title'       => self::clean_text( $decoded['seo_title'] ?? '', 60 ),
 			'seo_description' => self::clean_text( $decoded['seo_description'] ?? '', 155 ),

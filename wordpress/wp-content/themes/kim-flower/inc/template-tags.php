@@ -42,6 +42,7 @@ function kf_text_defaults() {
 		'kf_label_view'        => 'Xem bó hoa này',
 		'kf_label_other'       => 'Những bó hoa khác',
 		'kf_label_related'     => 'Bài viết khác',
+		'kf_label_product_posts' => 'Bài viết về bó hoa này',
 		'kf_label_back_shop'   => 'Về cửa hàng',
 		'kf_label_back_blog'   => 'Về blog',
 		'kf_label_photo_prev' => 'Ảnh trước',

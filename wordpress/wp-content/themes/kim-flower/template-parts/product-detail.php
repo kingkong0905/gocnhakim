@@ -76,6 +76,47 @@ $avatar = get_theme_mod( 'kf_avatar' );
 		</section>
 	<?php endif; ?>
 
+	<?php
+	// Blog posts that were linked to this product (the post editor's Related product box).
+	$kf_product_posts = new WP_Query(
+		array(
+			'post_type'           => 'post',
+			'post_status'         => 'publish',
+			'posts_per_page'      => 3,
+			'no_found_rows'       => true,
+			'ignore_sticky_posts' => true,
+			'meta_key'            => '_kf_product_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- one small query per product page.
+			'meta_value'          => (string) $id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- as above.
+		)
+	);
+	if ( $kf_product_posts->have_posts() ) :
+		?>
+		<section class="mt-10">
+			<h2 class="font-display text-2xl"><?php echo esc_html( kf_text( 'kf_label_product_posts' ) ); ?></h2>
+			<div class="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-3">
+				<?php
+				while ( $kf_product_posts->have_posts() ) :
+					$kf_product_posts->the_post();
+					?>
+					<a class="group block min-w-0" href="<?php the_permalink(); ?>">
+						<div class="aspect-[4/3] overflow-hidden bg-muted">
+							<?php if ( has_post_thumbnail() ) : ?>
+								<?php the_post_thumbnail( 'medium_large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105', 'sizes' => '(min-width: 640px) 33vw, 100vw' ) ); ?>
+							<?php else : ?>
+								<div class="flex size-full items-center justify-center text-primary/40"><?php echo kf_icon( 'flower2', 'size-12' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?></div>
+							<?php endif; ?>
+						</div>
+						<h3 class="mt-3 font-display text-xl transition-colors group-hover:text-primary"><?php the_title(); ?></h3>
+						<time class="mt-1 block text-xs text-muted-foreground" datetime="<?php echo esc_attr( get_the_date( 'c' ) ); ?>"><?php echo esc_html( get_the_date() ); ?></time>
+					</a>
+				<?php endwhile; ?>
+			</div>
+		</section>
+	<?php
+	endif;
+	wp_reset_postdata();
+	?>
+
 	<?php if ( $others->have_posts() ) : ?>
 		<section class="mt-10">
 			<h2 class="font-display text-2xl"><?php echo esc_html( kf_text( 'kf_label_other' ) ); ?></h2>

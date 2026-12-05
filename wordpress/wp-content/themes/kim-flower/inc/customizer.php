@@ -40,6 +40,7 @@ function kim_flower_customizer_fields() {
 			'kf_label_view'        => __( 'View product button (on blog posts that link a product)', 'kim-flower' ),
 			'kf_label_other'       => __( 'Heading: other products', 'kim-flower' ),
 			'kf_label_related'     => __( 'Heading: other blog posts', 'kim-flower' ),
+			'kf_label_product_posts' => __( 'Heading: blog posts about this product', 'kim-flower' ),
 			'kf_label_back_shop'   => __( 'Link: back to the shop', 'kim-flower' ),
 			'kf_label_back_blog'   => __( 'Link: back to the blog', 'kim-flower' ),
 			'kf_label_photo_prev' => __( 'Product page: previous photo button (screen readers)', 'kim-flower' ),

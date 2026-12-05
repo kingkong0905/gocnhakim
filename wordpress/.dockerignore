@@ -1,0 +1,8 @@
+# Files that must not go into the image. The build context is this folder (wordpress/).
+wp-config.php
+wp-content/uploads
+wp-content/cache
+wp-content/upgrade
+wp-content/debug.log
+**/.DS_Store
+**/*.log

@@ -1,0 +1,270 @@
+<?php
+/**
+ * Integration test for the Apify source. Runs inside the WordPress container with WooCommerce and the plugin
+ * active. Apify and image requests are faked with pre_http_request, so no Apify account is needed.
+ *
+ * Run from the repository root, with the stack from the README on port 8081:
+ *   docker compose -f deploy/docker-compose.yml -p gocnhakim-test cp tests/instagram-sync/integration-apify-test.php wordpress:/tmp/apify-test.php
+ *   docker compose -f deploy/docker-compose.yml -p gocnhakim-test exec -T -u www-data wordpress php /tmp/apify-test.php
+ */
+
+$_SERVER['HTTP_HOST']      = 'localhost';
+$_SERVER['SERVER_NAME']    = 'localhost';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+define( 'WP_USE_THEMES', false );
+require '/var/www/html/wp-load.php';
+
+$failures = 0;
+
+function check( $label, $ok ) {
+	global $failures;
+	echo ( $ok ? 'PASS  ' : 'FAIL  ' ) . $label . PHP_EOL;
+	if ( ! $ok ) {
+		$failures++;
+	}
+}
+
+$png = base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAAB1CNwIAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC' );
+
+// Fake Apify state. Tests change these values between runs.
+$GLOBALS['apify'] = array(
+	'items'        => array(),
+	'status'       => 200,
+	'error'        => '',
+	'last_input'   => null,
+	'user_status'  => 200,
+	'image_fetches' => 0,
+);
+
+function apify_json( $data, $code = 200 ) {
+	return array(
+		'headers'  => array( 'content-type' => 'application/json' ),
+		'body'     => wp_json_encode( $data ),
+		'response' => array(
+			'code'    => $code,
+			'message' => 'OK',
+		),
+		'cookies'  => array(),
+		'filename' => null,
+	);
+}
+
+add_filter(
+	'pre_http_request',
+	function ( $pre, $args, $url ) use ( $png ) {
+		$parts = wp_parse_url( $url );
+		$host  = isset( $parts['host'] ) ? $parts['host'] : '';
+		$path  = isset( $parts['path'] ) ? $parts['path'] : '';
+
+		if ( 'api.apify.com' === $host ) {
+			if ( false !== strpos( $path, '/run-sync-get-dataset-items' ) ) {
+				$GLOBALS['apify']['last_input'] = isset( $args['body'] ) ? json_decode( $args['body'], true ) : null;
+				$GLOBALS['apify']['last_auth']  = isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '';
+				if ( 200 !== $GLOBALS['apify']['status'] ) {
+					return apify_json( array( 'error' => array( 'type' => 'run-failed', 'message' => $GLOBALS['apify']['error'] ) ), $GLOBALS['apify']['status'] );
+				}
+				return apify_json( $GLOBALS['apify']['items'] );
+			}
+			if ( false !== strpos( $path, '/users/me' ) ) {
+				if ( 200 !== $GLOBALS['apify']['user_status'] ) {
+					return apify_json( array( 'error' => array( 'type' => 'invalid-token', 'message' => 'Invalid token' ) ), $GLOBALS['apify']['user_status'] );
+				}
+				return apify_json( array( 'data' => array( 'id' => 'u1', 'username' => 'test-apify' ) ) );
+			}
+		}
+
+		if ( 'scontent.cdninstagram.com' === $host ) {
+			$GLOBALS['apify']['image_fetches']++;
+			return array(
+				'headers'  => array( 'content-type' => 'image/png' ),
+				'body'     => $png,
+				'response' => array(
+					'code'    => 200,
+					'message' => 'OK',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		}
+
+		return $pre;
+	},
+	10,
+	3
+);
+
+function apify_item( $id, $type, $caption, $extra = array() ) {
+	return array_merge(
+		array(
+			'id'         => $id,
+			'type'       => $type,
+			'caption'    => $caption,
+			'displayUrl' => 'https://scontent.cdninstagram.com/' . $id . '.png',
+			'images'     => array( 'https://scontent.cdninstagram.com/' . $id . '.png' ),
+			'url'        => 'https://www.instagram.com/p/' . $id . '/',
+			'timestamp'  => '2026-12-01T10:00:00.000Z',
+		),
+		$extra
+	);
+}
+
+function product_for( $media_id ) {
+	$ids = get_posts(
+		array(
+			'post_type'      => 'product',
+			'post_status'    => array_keys( get_post_stati() ),
+			'meta_key'       => '_ig_media_id',
+			'meta_value'     => $media_id,
+			'fields'         => 'ids',
+			'posts_per_page' => 1,
+			'no_found_rows'  => true,
+		)
+	);
+	return $ids ? wc_get_product( $ids[0] ) : null;
+}
+
+function product_count() {
+	return count(
+		get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_key'       => '_ig_media_id',
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		)
+	);
+}
+
+function attachment_count() {
+	return count(
+		get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'any',
+				'meta_key'       => '_ig_media_key',
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		)
+	);
+}
+
+function save_settings( array $changes ) {
+	GOCNHAKIM_IG_Settings::update( array_merge( GOCNHAKIM_IG_Settings::get(), $changes ) );
+}
+
+// Three posts: a single image with a price, a carousel of two with a price, and a video without one.
+$post_a = apify_item( '1001', 'Image', "Bó hồng đỏ 🌹\nGiá: 350k\n#hoatuoi #hongdo" );
+$post_b = apify_item(
+	'1002',
+	'Sidecar',
+	"Lan hồ điệp\nGiá 1.250.000đ #lan",
+	array(
+		'images'     => array(),
+		'childPosts' => array(
+			array( 'id' => '2001', 'type' => 'Image', 'displayUrl' => 'https://scontent.cdninstagram.com/2001.png', 'images' => array( 'https://scontent.cdninstagram.com/2001.png' ) ),
+			array( 'id' => '2002', 'type' => 'Image', 'displayUrl' => 'https://scontent.cdninstagram.com/2002.png', 'images' => array( 'https://scontent.cdninstagram.com/2002.png' ) ),
+		),
+	)
+);
+$post_c = apify_item( '1003', 'Video', 'Hoa cúc mới về', array( 'videoUrl' => 'https://scontent.cdninstagram.com/1003.mp4', 'images' => array() ) );
+
+save_settings(
+	array(
+		'provider'       => 'apify',
+		'apify_token'    => 'APIFY-TEST-TOKEN',
+		'apify_username' => 'kim.officialforwork',
+		'apify_limit'    => 50,
+		'auto_publish'   => 1,
+		'on_removed'     => 'draft',
+	)
+);
+
+echo '--- Scenario 1: check the Apify token ---' . PHP_EOL;
+$account = GOCNHAKIM_IG_Apify::check_token( 'APIFY-TEST-TOKEN' );
+check( 'S1 token check returns the Apify account name', 'test-apify' === $account );
+$GLOBALS['apify']['user_status'] = 401;
+$bad = GOCNHAKIM_IG_Apify::check_token( 'WRONG' );
+check( 'S1 rejected token returns an error', is_wp_error( $bad ) );
+$GLOBALS['apify']['user_status'] = 200;
+
+echo '--- Scenario 2: first sync ---' . PHP_EOL;
+$GLOBALS['apify']['items'] = array( $post_a, $post_b, $post_c );
+$report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S2 status is ok (got ' . $report['status'] . ': ' . $report['message'] . ')', 'ok' === $report['status'] );
+check( 'S2 request asked for the username', array( 'kim.officialforwork' ) === $GLOBALS['apify']['last_input']['username'] );
+check( 'S2 request asked for 50 posts', 50 === $GLOBALS['apify']['last_input']['resultsLimit'] );
+check( 'S2 request used the Apify token as a bearer token', 'Bearer APIFY-TEST-TOKEN' === $GLOBALS['apify']['last_auth'] );
+check( 'S2 created 3 products', 3 === $report['created'] );
+check( 'S2 imported 4 images (1 + 2 + 1)', 4 === $report['images'] );
+check( 'S2 products in the database: 3', 3 === product_count() );
+
+$a = product_for( '1001' );
+check( 'S2 post A published', $a && 'publish' === $a->get_status() );
+check( 'S2 post A price 350000', $a && '350000' === $a->get_regular_price() );
+check( 'S2 post A has a featured photo', $a && $a->get_image_id() > 0 && wp_attachment_is_image( $a->get_image_id() ) );
+$b = product_for( '1002' );
+check( 'S2 post B published with price 1250000', $b && 'publish' === $b->get_status() && '1250000' === $b->get_regular_price() );
+check( 'S2 post B has one gallery photo', $b && 1 === count( $b->get_gallery_image_ids() ) );
+$c = product_for( '1003' );
+check( 'S2 post C (video, no price) is a draft', $c && 'draft' === $c->get_status() );
+check( 'S2 post C has a featured photo from its thumbnail', $c && $c->get_image_id() > 0 );
+
+echo '--- Scenario 3: same posts again, nothing changes ---' . PHP_EOL;
+$fetches = $GLOBALS['apify']['image_fetches'];
+$report  = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S3 created 0, updated 0', 0 === $report['created'] && 0 === $report['updated'] );
+check( 'S3 no photos downloaded again', $fetches === $GLOBALS['apify']['image_fetches'] );
+check( 'S3 attachments still 4', 4 === attachment_count() );
+
+echo '--- Scenario 4: the list is full, so removals are skipped ---' . PHP_EOL;
+save_settings( array( 'apify_limit' => 2 ) );
+$GLOBALS['apify']['items'] = array( $post_a, $post_b ); // Two posts returned for a limit of two: the account may have more.
+$report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S4 removed 0 (list was full)', 0 === $report['removed'] );
+check( 'S4 message says removals were skipped', false !== strpos( $report['message'], 'removals were skipped' ) );
+$c = product_for( '1003' );
+check( 'S4 post C not drafted by a partial list', $c && 'draft' === $c->get_status() && '' === (string) $c->get_meta( '_ig_removed_at' ) );
+
+echo '--- Scenario 5: the account is fully read, so a deleted post is drafted ---' . PHP_EOL;
+save_settings( array( 'apify_limit' => 50 ) );
+$GLOBALS['apify']['items'] = array( $post_a, $post_b ); // Post C was deleted on Instagram.
+$report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S5 status is ok', 'ok' === $report['status'] );
+check( 'S5 removed 1 (post C)', 1 === $report['removed'] );
+$c = product_for( '1003' );
+check( 'S5 post C has a removed timestamp', $c && '' !== (string) $c->get_meta( '_ig_removed_at' ) );
+$a = product_for( '1001' );
+check( 'S5 post A still published', $a && 'publish' === $a->get_status() );
+
+echo '--- Scenario 6: Apify rejects the run, nothing is changed ---' . PHP_EOL;
+$before = product_count();
+$GLOBALS['apify']['status'] = 402;
+$GLOBALS['apify']['error']  = 'Monthly usage limit reached';
+$report                     = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$GLOBALS['apify']['status'] = 200;
+check( 'S6 status is error', 'error' === $report['status'] );
+check( 'S6 message is shown from Apify', 'Monthly usage limit reached' === $report['message'] );
+check( 'S6 product count unchanged', $before === product_count() );
+
+echo '--- Scenario 7: items without an ID are ignored ---' . PHP_EOL;
+$GLOBALS['apify']['items'] = array( array( 'type' => 'Image', 'caption' => 'no id here' ), $post_a, $post_b );
+$report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S7 status is ok', 'ok' === $report['status'] );
+check( 'S7 no extra product for the ID-less item', 2 === count( array_filter( array( product_for( '1001' ), product_for( '1002' ) ) ) ) );
+
+echo '--- Scenario 8: a post comes back after it was trashed, it stays trashed ---' . PHP_EOL;
+$a = product_for( '1001' );
+wp_trash_post( $a->get_id() );
+$GLOBALS['apify']['items'] = array( $post_a, $post_b );
+$report                    = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+$a                         = product_for( '1001' );
+check( 'S8 post A still trashed', $a && 'trash' === $a->get_status() );
+check( 'S8 no new product for post A', 1 === count( get_posts( array( 'post_type' => 'product', 'post_status' => array_keys( get_post_stati() ), 'meta_key' => '_ig_media_id', 'meta_value' => '1001', 'fields' => 'ids', 'posts_per_page' => -1, 'no_found_rows' => true ) ) ) );
+
+echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
+exit( $failures ? 1 : 0 );

@@ -1,0 +1,194 @@
+<?php
+/**
+ * Helpers for the Kim Flower templates: text from Appearance > Customize, URLs, shop data and the product card.
+ *
+ * @package kim_flower
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/** Button classes from the design. */
+const KF_BTN_PRIMARY   = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-9 px-4 py-2';
+const KF_BTN_SECONDARY = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground h-9 px-4 py-2';
+
+/**
+ * Every piece of visible text the owner can change in Appearance > Customize.
+ * The values here are the defaults, used until the owner saves something else.
+ *
+ * @return array<string,string> Setting ID => default text.
+ */
+function kf_text_defaults() {
+	return array(
+		'kf_instagram_handle'  => 'kim.officialforwork',
+		'kf_instagram_url'     => 'https://www.instagram.com/kim.officialforwork/',
+		'kf_tagline'           => 'Những bó hoa lãng mạn, gói ghém bằng cả tấm lòng 🌸',
+		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
+		'kf_followers'         => '2.4k',
+		'kf_label_shop_tab'    => 'Cửa hàng',
+		'kf_label_blog_tab'    => 'Blog',
+		'kf_label_message'     => 'Nhắn tin',
+		'kf_label_products'    => 'sản phẩm',
+		'kf_label_followers'   => 'người theo dõi',
+		'kf_label_buy'         => 'Mua ngay',
+		'kf_label_order_hint'  => 'Mở Instagram để đặt hoa',
+		'kf_label_view'        => 'Xem bó hoa này',
+		'kf_label_other'       => 'Những bó hoa khác',
+		'kf_label_related'     => 'Bài viết khác',
+		'kf_label_back_shop'   => 'Về cửa hàng',
+		'kf_label_back_blog'   => 'Về blog',
+		'kf_label_no_products' => 'Chưa có sản phẩm.',
+		'kf_label_no_posts'    => 'Chưa có bài viết.',
+		'kf_label_404_title'   => 'Không tìm thấy trang',
+		'kf_label_404_text'    => 'Trang này không tồn tại hoặc đã được chuyển đi.',
+	);
+}
+
+/**
+ * Text from the Customizer. An empty value falls back to the default, so a button never loses its label.
+ *
+ * @param string $key Setting ID from kf_text_defaults().
+ * @return string
+ */
+function kf_text( $key ) {
+	$defaults = kf_text_defaults();
+	$default  = isset( $defaults[ $key ] ) ? $defaults[ $key ] : '';
+	$value    = trim( (string) get_theme_mod( $key, $default ) );
+	return '' !== $value ? $value : $default;
+}
+
+/**
+ * Instagram profile URL.
+ */
+function kf_profile_url() {
+	return kf_text( 'kf_instagram_url' );
+}
+
+function kf_handle() {
+	return kf_text( 'kf_instagram_handle' );
+}
+
+function kf_tagline() {
+	return kf_text( 'kf_tagline' );
+}
+
+function kf_followers() {
+	return kf_text( 'kf_followers' );
+}
+
+/**
+ * URL of the shop page: the static front page, or the home page as a fallback.
+ */
+function kf_shop_url() {
+	$front = (int) get_option( 'page_on_front' );
+	return $front ? get_permalink( $front ) : home_url( '/' );
+}
+
+/**
+ * URL of the blog page: the posts page, or /posts/ as a fallback.
+ */
+function kf_blog_url() {
+	$posts_page = (int) get_option( 'page_for_posts' );
+	return $posts_page ? get_permalink( $posts_page ) : home_url( '/posts/' );
+}
+
+/**
+ * Where "buy now" goes: the Instagram post the product was imported from.
+ *
+ * @param int $product_id Product ID.
+ * @return string
+ */
+function kf_order_url( $product_id ) {
+	$permalink = (string) get_post_meta( $product_id, '_ig_permalink', true );
+	return '' !== $permalink ? $permalink : kf_profile_url();
+}
+
+/**
+ * Two letters for the avatar when no photo is set.
+ */
+function kf_initials() {
+	$words = preg_split( '/\s+/u', trim( get_bloginfo( 'name' ) ) );
+	$text  = '';
+	foreach ( (array) $words as $word ) {
+		if ( '' !== $word ) {
+			$text .= mb_strtoupper( mb_substr( $word, 0, 1 ) );
+		}
+	}
+	return mb_substr( $text, 0, 2 );
+}
+
+/**
+ * Product photo, or a flower icon when the product has no image yet.
+ *
+ * @param int    $product_id Product ID.
+ * @param string $size       Image size.
+ * @param string $alt        Alt text.
+ * @param string $class      Image classes.
+ */
+function kf_product_image( $product_id, $size, $alt, $class ) {
+	if ( has_post_thumbnail( $product_id ) ) {
+		echo get_the_post_thumbnail( $product_id, $size, array( 'class' => $class, 'alt' => $alt ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup.
+		return;
+	}
+	echo '<div class="flex size-full items-center justify-center bg-muted text-primary/40">' . kf_icon( 'flower2', 'size-12' ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup.
+}
+
+/**
+ * Price HTML, or '' when the caption had no price.
+ *
+ * @param WC_Product $product Product.
+ * @return string
+ */
+function kf_price_html( $product ) {
+	if ( ! $product || '' === (string) $product->get_price() ) {
+		return '';
+	}
+	return wc_price( (float) $product->get_price() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes.
+}
+
+/**
+ * Short description as plain text.
+ *
+ * @param WC_Product $product Product.
+ * @return string
+ */
+function kf_subtitle( $product ) {
+	return trim( wp_strip_all_tags( (string) $product->get_short_description() ) );
+}
+
+/**
+ * One product in a grid. The full card matches the design's shop grid. The compact card (name and photo)
+ * matches "Những bó hoa khác".
+ *
+ * @param WC_Product $product Product.
+ * @param bool       $compact Show only the photo and name.
+ */
+function kf_product_card( $product, $compact = false ) {
+	$id    = $product->get_id();
+	$name  = $product->get_name();
+	$price = kf_price_html( $product );
+	$subtitle = kf_subtitle( $product );
+	?>
+	<article class="min-w-0">
+		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( get_permalink( $id ) ); ?>">
+			<?php kf_product_image( $id, 'large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105' ); ?>
+		</a>
+		<div class="p-2">
+			<p class="truncate text-sm font-semibold"><?php echo esc_html( $name ); ?></p>
+			<?php if ( ! $compact ) : ?>
+				<?php if ( '' !== $subtitle ) : ?>
+					<p class="truncate text-xs text-muted-foreground"><?php echo esc_html( $subtitle ); ?></p>
+				<?php endif; ?>
+				<?php if ( $price ) : ?>
+					<p class="text-sm font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
+				<?php endif; ?>
+				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' mt-2 w-full' ); ?>">
+					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
+				</a>
+			<?php endif; ?>
+		</div>
+	</article>
+	<?php
+}

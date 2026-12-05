@@ -1,0 +1,32 @@
+<?php
+/**
+ * Blog list: post cards in the design's grid, with pagination. Used by home.php and index.php.
+ *
+ * @package kim_flower
+ */
+?>
+<?php if ( have_posts() ) : ?>
+	<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
+		<?php
+		while ( have_posts() ) :
+			the_post();
+			?>
+			<a class="group block min-w-0" href="<?php the_permalink(); ?>">
+				<div class="aspect-[4/3] overflow-hidden bg-muted">
+					<?php if ( has_post_thumbnail() ) : ?>
+						<?php the_post_thumbnail( 'large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105' ) ); ?>
+					<?php else : ?>
+						<div class="flex size-full items-center justify-center text-primary/40"><?php echo kf_icon( 'flower2', 'size-12' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?></div>
+					<?php endif; ?>
+				</div>
+				<h2 class="mt-3 font-display text-xl transition-colors group-hover:text-primary"><?php the_title(); ?></h2>
+				<time class="mt-1 block text-xs text-muted-foreground" datetime="<?php echo esc_attr( get_the_date( 'c' ) ); ?>"><?php echo esc_html( get_the_date() ); ?></time>
+			</a>
+		<?php endwhile; ?>
+	</div>
+	<div class="kf-pagination pb-16">
+		<?php the_posts_pagination(); ?>
+	</div>
+<?php else : ?>
+	<p class="py-12 text-center text-muted-foreground"><?php echo esc_html( kf_text( 'kf_label_no_posts' ) ); ?></p>
+<?php endif; ?>

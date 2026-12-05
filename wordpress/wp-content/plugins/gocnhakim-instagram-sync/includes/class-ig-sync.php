@@ -1,0 +1,627 @@
+<?php
+/**
+ * Creates and updates WooCommerce products from Instagram posts.
+ *
+ * Rules:
+ *  - Each product stores its Instagram post ID (_ig_media_id). A re-sync updates that product and never duplicates it.
+ *  - Products whose caption has no price are created as drafts. They go live when a price appears.
+ *  - A price that the shop owner typed in is kept, unless the caption's price changes.
+ *  - Products the owner moved to the trash are not recreated.
+ *  - When a post disappears, its product becomes a draft (setting: on_removed). This happens only after a
+ *    complete read of the account, so a failed or partial read never drafts products by mistake.
+ *
+ * Posts come from Apify (default) or from the official Instagram API. Both produce the same post shape.
+ *
+ * @package gocnhakim_instagram_sync
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class GOCNHAKIM_IG_Sync {
+
+	const CRON_HOOK     = 'gocnhakim_ig_sync_cron';
+	const LOCK_KEY      = 'gocnhakim_ig_sync_lock';
+	const REPORT_OPTION = 'gocnhakim_ig_last_report';
+	const MAX_PAGES     = 5;  // Official API: 5 pages of 50 posts. A longer feed skips removals.
+	const REFRESH_DAYS  = 30; // Official API: refresh the token once it is this old. A token lasts 60 days.
+
+	/** @var array */
+	private $report = array();
+
+	/** @var array */
+	private $settings = array();
+
+	/**
+	 * Entry point for WP-Cron.
+	 */
+	public static function run_from_cron() {
+		$sync = new self();
+		$sync->run( 'cron' );
+	}
+
+	/**
+	 * Schedules the cron event if it is missing.
+	 */
+	public static function ensure_scheduled() {
+		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+			$settings = GOCNHAKIM_IG_Settings::get();
+			wp_schedule_event( time() + MINUTE_IN_SECONDS, $settings['frequency'], self::CRON_HOOK );
+		}
+	}
+
+	/**
+	 * @param string $frequency hourly, twicedaily or daily.
+	 */
+	public static function reschedule( $frequency ) {
+		wp_clear_scheduled_hook( self::CRON_HOOK );
+		wp_schedule_event( time() + MINUTE_IN_SECONDS, $frequency, self::CRON_HOOK );
+	}
+
+	public static function unschedule() {
+		wp_clear_scheduled_hook( self::CRON_HOOK );
+	}
+
+	/**
+	 * Runs one sync. Only one sync runs at a time.
+	 *
+	 * @param string $trigger cron or manual.
+	 * @return array The report, also saved as the last report.
+	 */
+	public function run( $trigger = 'manual' ) {
+		$this->report = array(
+			'trigger' => $trigger,
+			'started' => time(),
+			'status'  => 'ok',
+			'message' => '',
+			'created' => 0,
+			'updated' => 0,
+			'removed' => 0,
+			'images'  => 0,
+			'errors'  => array(),
+		);
+
+		if ( get_transient( self::LOCK_KEY ) ) {
+			$this->set_error( __( 'Another sync is already running.', 'gocnhakim-instagram-sync' ) );
+			return $this->finish();
+		}
+
+		// A scrape can take a minute or two. The web default (30 seconds) would stop a manual sync partway.
+		if ( function_exists( 'set_time_limit' ) ) {
+			set_time_limit( 300 );
+		}
+
+		set_transient( self::LOCK_KEY, time(), 15 * MINUTE_IN_SECONDS );
+		try {
+			$this->sync();
+		} finally {
+			delete_transient( self::LOCK_KEY );
+		}
+
+		return $this->finish();
+	}
+
+	/**
+	 * @return void
+	 */
+	private function sync() {
+		$this->settings = GOCNHAKIM_IG_Settings::get();
+
+		if ( 'apify' === $this->settings['provider'] ) {
+			$this->sync_from_apify();
+			return;
+		}
+
+		if ( '' === $this->settings['access_token'] ) {
+			$this->set_error( __( 'No Instagram access token is saved yet. Add one under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
+			return;
+		}
+
+		$this->refresh_token_if_due();
+
+		$api      = new GOCNHAKIM_IG_Api( $this->settings['access_token'] );
+		$items    = array();
+		$after    = null;
+		$complete = false;
+
+		for ( $page = 0; $page < self::MAX_PAGES; $page++ ) {
+			$result = $api->media_page( $after );
+			if ( is_wp_error( $result ) ) {
+				$this->set_api_error( $result );
+				return;
+			}
+			$items = array_merge( $items, $result['items'] );
+			if ( null === $result['next'] ) {
+				$complete = true;
+				break;
+			}
+			$after = $result['next'];
+		}
+
+		$this->process_items( $items, $complete );
+	}
+
+	/**
+	 * Apify returns the newest posts in one call. A full list (as many posts as the limit) may be only part of
+	 * the account, so removals are skipped in that case.
+	 *
+	 * @return void
+	 */
+	private function sync_from_apify() {
+		if ( '' === $this->settings['apify_token'] || '' === $this->settings['apify_username'] ) {
+			$this->set_error( __( 'Add the Apify token and the Instagram username under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
+			return;
+		}
+
+		$limit = (int) $this->settings['apify_limit'];
+		$posts = GOCNHAKIM_IG_Apify::fetch_posts( $this->settings['apify_token'], $this->settings['apify_username'], $limit );
+		if ( is_wp_error( $posts ) ) {
+			$this->set_error( $posts->get_error_message() );
+			return;
+		}
+
+		$complete = count( $posts ) < $limit;
+		$this->process_items( $posts, $complete );
+	}
+
+	/**
+	 * Creates or updates a product for each post, then drafts removed products when the list is complete.
+	 *
+	 * @param array $items    Posts in the Graph-style shape.
+	 * @param bool  $complete True when the list covers the whole account.
+	 * @return void
+	 */
+	private function process_items( array $items, $complete ) {
+		$seen = array();
+		foreach ( $items as $item ) {
+			if ( empty( $item['id'] ) ) {
+				continue;
+			}
+			$seen[ (string) $item['id'] ] = true;
+			$this->sync_item( $item );
+		}
+
+		$removed = 0;
+		if ( $complete ) {
+			$removed = $this->handle_removed( $seen );
+		}
+		$this->report['removed'] = $removed;
+
+		$message = sprintf(
+			/* translators: 1: new products, 2: updated products, 3: removed products, 4: images imported */
+			__( 'Synced: %1$d new, %2$d updated, %3$d removed, %4$d images imported.', 'gocnhakim-instagram-sync' ),
+			$this->report['created'],
+			$this->report['updated'],
+			$removed,
+			$this->report['images']
+		);
+
+		if ( ! $complete ) {
+			$message .= ' ' . __( 'The account has at least as many posts as the limit, so removals were skipped. Raise the limit to include all posts.', 'gocnhakim-instagram-sync' );
+		}
+
+		$this->report['message'] = $message;
+	}
+
+	/**
+	 * Refreshes the token once it is old enough. A failed refresh is a warning, not an error: the current token
+	 * still works until it is 60 days old. Official API only.
+	 */
+	private function refresh_token_if_due() {
+		$issued = (int) $this->settings['token_issued_at'];
+
+		if ( 0 === $issued ) {
+			$this->settings['token_issued_at'] = time();
+			GOCNHAKIM_IG_Settings::update( $this->settings );
+			return;
+		}
+
+		if ( time() - $issued < self::REFRESH_DAYS * DAY_IN_SECONDS ) {
+			return;
+		}
+
+		$result = GOCNHAKIM_IG_Api::refresh_token( $this->settings['access_token'] );
+		if ( is_wp_error( $result ) || empty( $result['access_token'] ) ) {
+			$detail = is_wp_error( $result ) ? $result->get_error_message() : '';
+			$this->report['errors'][] = trim( __( 'Could not refresh the Instagram token.', 'gocnhakim-instagram-sync' ) . ' ' . $detail );
+			return;
+		}
+
+		$this->settings['access_token']    = (string) $result['access_token'];
+		$this->settings['token_issued_at'] = time();
+		GOCNHAKIM_IG_Settings::update( $this->settings );
+	}
+
+	/**
+	 * @param array $item One post in the Graph-style shape.
+	 */
+	private function sync_item( array $item ) {
+		$media_id  = (string) $item['id'];
+		$caption   = isset( $item['caption'] ) ? (string) $item['caption'] : '';
+		$permalink = isset( $item['permalink'] ) ? (string) $item['permalink'] : '';
+		$price     = GOCNHAKIM_IG_Parser::price( $caption );
+		$price_key = null === $price ? '' : $price;
+		$title     = GOCNHAKIM_IG_Parser::title(
+			$caption,
+			/* translators: %s: last characters of the Instagram post ID */
+			sprintf( __( 'Instagram post %s', 'gocnhakim-instagram-sync' ), substr( $media_id, -6 ) )
+		);
+		$hash = md5( $caption );
+
+		$product_id = $this->find_product_id( $media_id );
+		if ( $product_id && 'trash' === get_post_status( $product_id ) ) {
+			return; // The shop owner deleted this product on purpose.
+		}
+
+		$is_new  = ! $product_id;
+		$product = $is_new ? new WC_Product_Simple() : wc_get_product( $product_id );
+		if ( ! $product ) {
+			$this->report['errors'][] = sprintf( __( 'Could not load product %d.', 'gocnhakim-instagram-sync' ), $product_id );
+			return;
+		}
+
+		$changed      = $is_new;
+		$tags_changed = false;
+
+		if ( $is_new ) {
+			$product->set_stock_status( 'instock' );
+			$product->set_catalog_visibility( 'visible' );
+			$product->update_meta_data( '_ig_media_id', $media_id );
+			$product->update_meta_data( '_ig_auto_draft', null === $price ? 1 : 0 );
+			$product->set_status( $this->wants_publish( $price ) ? 'publish' : 'draft' );
+		} elseif ( $product->get_meta( '_ig_removed_at' ) ) {
+			// The post is back. Restore the status it had before it was removed.
+			$previous = $product->get_meta( '_ig_prev_status' );
+			$product->set_status( $previous ? $previous : 'draft' );
+			$product->delete_meta_data( '_ig_removed_at' );
+			$product->delete_meta_data( '_ig_prev_status' );
+			$changed = true;
+		}
+
+		if ( $is_new || $product->get_meta( '_ig_caption_hash' ) !== $hash ) {
+			$product->set_name( $title );
+			$product->set_description( $this->description_html( $caption, $permalink ) );
+			$product->set_short_description( $this->short_text( $caption ) );
+			$product->update_meta_data( '_ig_caption_hash', $hash );
+			$tags_changed = true;
+			$changed      = true;
+		}
+
+		if ( $is_new || (string) $product->get_meta( '_ig_parsed_price' ) !== $price_key ) {
+			if ( null !== $price ) {
+				$product->set_regular_price( $price );
+			}
+			$product->update_meta_data( '_ig_parsed_price', $price_key );
+			$changed = true;
+		}
+
+		// A product that was drafted for lack of a price goes live once the caption gets one.
+		if ( ! $is_new
+			&& null !== $price
+			&& $this->settings['auto_publish']
+			&& $product->get_meta( '_ig_auto_draft' )
+			&& 'draft' === $product->get_status()
+		) {
+			$product->set_status( 'publish' );
+			$product->update_meta_data( '_ig_auto_draft', 0 );
+			$changed = true;
+		}
+
+		$product->update_meta_data( '_ig_permalink', $permalink );
+		$product->update_meta_data( '_ig_media_type', isset( $item['media_type'] ) ? (string) $item['media_type'] : '' );
+		$product->save();
+		$product_id = $product->get_id();
+
+		if ( $tags_changed ) {
+			wp_set_object_terms( $product_id, GOCNHAKIM_IG_Parser::hashtags( $caption ), 'product_tag' );
+		}
+
+		$added = $this->import_images( $item, $product_id, $title );
+		if ( $added ) {
+			if ( ! $product->get_image_id() ) {
+				$product->set_image_id( array_shift( $added ) );
+			}
+			$product->set_gallery_image_ids(
+				array_values( array_unique( array_merge( $product->get_gallery_image_ids(), $added ) ) )
+			);
+			$product->save();
+		}
+
+		if ( $is_new ) {
+			$this->report['created']++;
+		} elseif ( $changed ) {
+			$this->report['updated']++;
+		}
+	}
+
+	/**
+	 * Products the sync no longer sees are drafted, unless the setting says keep.
+	 *
+	 * @param array $seen Post IDs that the list returned, as keys.
+	 * @return int Number of products changed.
+	 */
+	private function handle_removed( array $seen ) {
+		if ( 'keep' === $this->settings['on_removed'] ) {
+			return 0;
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+				'meta_key'       => '_ig_media_id',
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+			)
+		);
+
+		$count = 0;
+		foreach ( $ids as $id ) {
+			$product = wc_get_product( $id );
+			if ( ! $product ) {
+				continue;
+			}
+			$media_id = (string) $product->get_meta( '_ig_media_id' );
+			if ( '' === $media_id || isset( $seen[ $media_id ] ) || $product->get_meta( '_ig_removed_at' ) ) {
+				continue;
+			}
+
+			$product->update_meta_data( '_ig_prev_status', $product->get_status() );
+			$product->update_meta_data( '_ig_removed_at', time() );
+			$product->set_status( 'draft' );
+			$product->save();
+			$count++;
+		}
+
+		return $count;
+	}
+
+	/**
+	 * Imports images that are not in the media library yet. Returns the new attachment IDs.
+	 *
+	 * @param array  $item       Post.
+	 * @param int    $product_id Product to attach the images to.
+	 * @param string $title      Product name, used as alt text.
+	 * @return int[]
+	 */
+	private function import_images( array $item, $product_id, $title ) {
+		$added = array();
+
+		foreach ( $this->image_sources( $item ) as $source ) {
+			if ( $this->find_attachment( $source['key'] ) ) {
+				continue;
+			}
+
+			$attachment_id = $this->sideload( $source['url'], $source['key'], $product_id, $title );
+			if ( $attachment_id ) {
+				$added[] = $attachment_id;
+				$this->report['images']++;
+			} else {
+				$this->report['errors'][] = sprintf( __( 'Could not import image %s.', 'gocnhakim-instagram-sync' ), $source['key'] );
+			}
+		}
+
+		return $added;
+	}
+
+	/**
+	 * Images of a post. A carousel gives one image per slide. Videos use their thumbnail.
+	 *
+	 * @param array $item Post.
+	 * @return array[] Each entry has key (stable per image) and url.
+	 */
+	private function image_sources( array $item ) {
+		$media_id = (string) $item['id'];
+		$children = isset( $item['children']['data'] ) && is_array( $item['children']['data'] ) ? $item['children']['data'] : array();
+		$sources  = array();
+
+		if ( isset( $item['media_type'] ) && 'CAROUSEL_ALBUM' === $item['media_type'] && $children ) {
+			foreach ( $children as $child ) {
+				$url = self::image_url( $child );
+				if ( '' !== $url && ! empty( $child['id'] ) ) {
+					$sources[] = array(
+						'key' => $media_id . ':' . $child['id'],
+						'url' => $url,
+					);
+				}
+			}
+		} else {
+			$url = self::image_url( $item );
+			if ( '' !== $url ) {
+				$sources[] = array(
+					'key' => $media_id . ':main',
+					'url' => $url,
+				);
+			}
+		}
+
+		return $sources;
+	}
+
+	/**
+	 * @param array $node Post or carousel child.
+	 * @return string
+	 */
+	private static function image_url( array $node ) {
+		$type = isset( $node['media_type'] ) ? $node['media_type'] : '';
+		if ( 'VIDEO' === $type ) {
+			$url = isset( $node['thumbnail_url'] ) ? $node['thumbnail_url'] : '';
+		} else {
+			$url = isset( $node['media_url'] ) && '' !== $node['media_url'] ? $node['media_url'] : ( isset( $node['thumbnail_url'] ) ? $node['thumbnail_url'] : '' );
+		}
+		return is_string( $url ) ? $url : '';
+	}
+
+	/**
+	 * Downloads one image into the media library. Instagram image URLs expire, so the file is saved here.
+	 *
+	 * @return int Attachment ID, or 0 on failure.
+	 */
+	private function sideload( $url, $key, $product_id, $title ) {
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$response = wp_safe_remote_get( $url, array( 'timeout' => 30 ) );
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return 0;
+		}
+
+		$type = wp_remote_retrieve_header( $response, 'content-type' );
+		if ( is_array( $type ) ) {
+			$type = reset( $type );
+		}
+		$ext  = self::extension_for( (string) $type );
+		$body = (string) wp_remote_retrieve_body( $response );
+		if ( '' === $ext || '' === $body ) {
+			return 0;
+		}
+
+		$tmp = wp_tempnam( 'ig-image' );
+		if ( ! $tmp || false === file_put_contents( $tmp, $body ) ) {
+			return 0;
+		}
+
+		$file = array(
+			'name'     => 'ig-' . sanitize_file_name( str_replace( ':', '-', $key ) ) . '.' . $ext,
+			'tmp_name' => $tmp,
+		);
+
+		$attachment_id = media_handle_sideload( $file, $product_id, $title );
+		if ( is_wp_error( $attachment_id ) ) {
+			if ( file_exists( $tmp ) ) {
+				wp_delete_file( $tmp );
+			}
+			return 0;
+		}
+
+		update_post_meta( $attachment_id, '_ig_media_key', $key );
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', $title );
+
+		return (int) $attachment_id;
+	}
+
+	/**
+	 * @param string $content_type HTTP content type.
+	 * @return string File extension, or '' for types that are not allowed.
+	 */
+	private static function extension_for( $content_type ) {
+		$map = array(
+			'image/jpeg' => 'jpg',
+			'image/jpg'  => 'jpg',
+			'image/png'  => 'png',
+			'image/webp' => 'webp',
+		);
+		$type = strtolower( trim( explode( ';', $content_type )[0] ) );
+		return isset( $map[ $type ] ) ? $map[ $type ] : '';
+	}
+
+	/**
+	 * @param string $media_id Instagram post ID.
+	 * @return int Product ID, including trashed products. 0 if none.
+	 */
+	private function find_product_id( $media_id ) {
+		$ids = get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => array_keys( get_post_stati() ),
+				'meta_key'       => '_ig_media_id',
+				'meta_value'     => $media_id,
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+				'no_found_rows'  => true,
+			)
+		);
+		return $ids ? (int) $ids[0] : 0;
+	}
+
+	/**
+	 * @param string $key Image key, such as 1001:main.
+	 * @return int Attachment ID, or 0.
+	 */
+	private function find_attachment( $key ) {
+		$ids = get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'any',
+				'meta_key'       => '_ig_media_key',
+				'meta_value'     => $key,
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+				'no_found_rows'  => true,
+			)
+		);
+		return $ids ? (int) $ids[0] : 0;
+	}
+
+	/**
+	 * @param string|null $price Parsed price, or null when the caption has none.
+	 * @return bool
+	 */
+	private function wants_publish( $price ) {
+		return null !== $price && (bool) $this->settings['auto_publish'];
+	}
+
+	/**
+	 * Full caption as HTML, plus a link back to the post.
+	 *
+	 * @return string
+	 */
+	private function description_html( $caption, $permalink ) {
+		$html = wp_kses_post( nl2br( esc_html( trim( $caption ) ) ) );
+		if ( '' !== $permalink ) {
+			$html .= '<p><a href="' . esc_url( $permalink ) . '" target="_blank" rel="noopener">'
+				. esc_html__( 'View on Instagram', 'gocnhakim-instagram-sync' ) . '</a></p>';
+		}
+		return $html;
+	}
+
+	/**
+	 * The shop's short description: the caption's description line, without price or hashtags.
+	 *
+	 * @return string
+	 */
+	private function short_text( $caption ) {
+		return GOCNHAKIM_IG_Parser::subtitle( wp_strip_all_tags( $caption ) );
+	}
+
+	/**
+	 * @param WP_Error $error Error from the official API.
+	 */
+	private function set_api_error( $error ) {
+		$data    = $error->get_error_data();
+		$ig_code = is_array( $data ) && isset( $data['ig_code'] ) ? (int) $data['ig_code'] : 0;
+
+		if ( 190 === $ig_code ) {
+			$this->set_error( __( 'Instagram rejected the access token. It may have expired. Connect again under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
+		} else {
+			$this->set_error( $error->get_error_message() );
+		}
+	}
+
+	/**
+	 * @param string $message Error text shown to the shop owner.
+	 */
+	private function set_error( $message ) {
+		$this->report['status']  = 'error';
+		$this->report['message'] = $message;
+	}
+
+	/**
+	 * Saves the report as the last sync result.
+	 *
+	 * @return array
+	 */
+	private function finish() {
+		if ( 'ok' === $this->report['status'] && ! empty( $this->report['errors'] ) ) {
+			$this->report['status'] = 'warning';
+		}
+		$this->report['errors']   = array_slice( $this->report['errors'], 0, 20 );
+		$this->report['finished'] = time();
+		update_option( self::REPORT_OPTION, $this->report, false );
+
+		return $this->report;
+	}
+}

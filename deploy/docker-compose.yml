@@ -1,0 +1,48 @@
+# One compose file for the Hostinger VPS and for local testing.
+#
+# Production: .github/workflows/deploy-hostinger.yml sends Hostinger a link to this file at the commit.
+# Hostinger gets only this file, not the repository, so it cannot build the image. The image must
+# already be in GHCR. The workflow passes DB_PASSWORD, DB_ROOT_PASSWORD and WP_IMAGE_TAG.
+#
+# Local: build the image from wordpress/ with the same Dockerfile, then run this file with local
+# values. See README.md. Nothing is bind-mounted, so rebuild the image after a theme change.
+services:
+  db:
+    image: mariadb:11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD is not set}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  wordpress:
+    image: ghcr.io/kingkong0905/gocnhakim-wordpress:${WP_IMAGE_TAG:?WP_IMAGE_TAG is not set}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Production uses port 80. Local runs set WP_HTTP_PORT, for example 8080.
+      - "${WP_HTTP_PORT:-80}:80"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set}
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DEBUG: ${WP_DEBUG:-0}
+    volumes:
+      # Uploads live in a named volume so they survive new image builds.
+      - uploads:/var/www/html/wp-content/uploads
+
+volumes:
+  db_data:
+  uploads:

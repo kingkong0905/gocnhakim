@@ -1,0 +1,85 @@
+<?php
+/**
+ * Product page, following the design: photo, name, price and the buy button.
+ *
+ * @package kim_flower
+ */
+
+$product = wc_get_product( get_the_ID() );
+if ( ! $product ) {
+	return;
+}
+
+$id     = $product->get_id();
+$name   = $product->get_name();
+$price  = kf_price_html( $product );
+$others = new WP_Query(
+	array(
+		'post_type'      => 'product',
+		'post_status'    => 'publish',
+		'post__not_in'   => array( $id ),
+		'posts_per_page' => 3,
+		'orderby'        => 'date',
+		'order'          => 'DESC',
+		'no_found_rows'  => true,
+	)
+);
+$avatar = get_theme_mod( 'kf_avatar' );
+?>
+<div class="pb-16">
+	<a class="mt-6 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-primary" href="<?php echo esc_url( kf_shop_url() ); ?>">
+		<?php echo kf_icon( 'arrow-left', 'size-4' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+		<?php echo esc_html( kf_text( 'kf_label_back_shop' ) ); ?>
+	</a>
+
+	<div class="mt-4 grid overflow-hidden rounded-md border border-border bg-card sm:grid-cols-[1.2fr_1fr]">
+		<div class="aspect-square">
+			<?php kf_product_image( $id, 'large', $name, 'aspect-square size-full object-cover' ); ?>
+		</div>
+
+		<div class="flex flex-col p-5">
+			<div class="flex items-center gap-3 border-b border-border pb-3">
+				<?php if ( $avatar ) : ?>
+					<img alt="" class="size-8 rounded-full object-cover" src="<?php echo esc_url( $avatar ); ?>">
+				<?php else : ?>
+					<span class="flex size-8 items-center justify-center rounded-full bg-muted text-xs font-semibold text-primary"><?php echo esc_html( kf_initials() ); ?></span>
+				<?php endif; ?>
+				<span class="text-sm font-semibold"><?php echo esc_html( kf_handle() ); ?></span>
+			</div>
+
+			<h1 class="mt-4 font-display text-3xl"><?php echo esc_html( $name ); ?></h1>
+			<?php if ( '' !== kf_subtitle( $product ) ) : ?>
+				<p class="mt-1 text-sm text-muted-foreground"><?php echo esc_html( kf_subtitle( $product ) ); ?></p>
+			<?php endif; ?>
+			<?php if ( $price ) : ?>
+				<p class="mt-3 text-lg font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
+			<?php endif; ?>
+
+			<div class="mt-auto pt-6">
+				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' w-full' ); ?>">
+					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
+				</a>
+				<p class="mt-2 text-center text-xs text-muted-foreground"><?php echo esc_html( kf_text( 'kf_label_order_hint' ) ); ?></p>
+			</div>
+		</div>
+	</div>
+
+	<?php if ( $others->have_posts() ) : ?>
+		<section class="mt-10">
+			<h2 class="font-display text-2xl"><?php echo esc_html( kf_text( 'kf_label_other' ) ); ?></h2>
+			<div class="mt-4 grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-4">
+				<?php
+				while ( $others->have_posts() ) :
+					$others->the_post();
+					$other = wc_get_product( get_the_ID() );
+					if ( $other ) {
+						kf_product_card( $other, true );
+					}
+				endwhile;
+				wp_reset_postdata();
+				?>
+			</div>
+		</section>
+	<?php endif; ?>
+</div>

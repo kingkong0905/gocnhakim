@@ -365,6 +365,7 @@ $GLOBALS['apify']['profile'] = array(
 );
 $GLOBALS['apify']['items'] = array( $post_a, $post_b );
 save_settings( array( 'apify_limit' => 50 ) );
+delete_option( GOCNHAKIM_IG_Sync::PROFILE_SYNCED_OPTION ); // The profile has not been read today yet.
 $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S9 status is ok (got ' . $report['status'] . ': ' . $report['message'] . ')', 'ok' === $report['status'] );
 check( 'S9 message says the photo was updated', false !== strpos( $report['message'], 'Profile photo updated' ) );
@@ -382,6 +383,9 @@ $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S9 same photo again: same attachment, no update', $avatar_id === (int) get_option( 'gocnhakim_ig_avatar_id', 0 ) && false === strpos( $report['message'], 'Profile photo updated' ) );
 
 $GLOBALS['apify']['profile']['profilePicUrlHD'] = 'https://scontent.cdninstagram.com/avatar2.png';
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S9 within the day the profile is not read again', $avatar_id === (int) get_option( 'gocnhakim_ig_avatar_id', 0 ) );
+update_option( GOCNHAKIM_IG_Sync::PROFILE_SYNCED_OPTION, time() - 25 * HOUR_IN_SECONDS, false ); // A day later.
 $report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 $new_id = (int) get_option( 'gocnhakim_ig_avatar_id', 0 );
 check( 'S9 changed photo: new attachment', $new_id > 0 && $new_id !== $avatar_id );

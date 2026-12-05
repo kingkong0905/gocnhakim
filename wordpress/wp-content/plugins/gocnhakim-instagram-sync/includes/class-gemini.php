@@ -84,7 +84,7 @@ class GOCNHAKIM_IG_Gemini {
 					. "Look at the photo and read the Instagram caption. Describe the flowers and colours you see.\n\n"
 					. "Reply with JSON only, with these keys:\n"
 					. "- title: product name in Vietnamese with accents, 3 to 8 words, no price, no hashtags, no emoji.\n"
-					. "- description: product description in Vietnamese with accents, 2 to 4 short sentences about the flowers, colours and occasions; no price, no hashtags, no emoji.\n"
+					. "- description: product description in Vietnamese with accents, 5 to 7 sentences (about 80 to 120 words) about the flowers, their colours and shapes, the mood they create, and the occasions they suit, such as gifts, birthdays or a home; no price, no hashtags, no emoji.\n"
 					. "- slug: URL slug, lowercase ASCII letters, digits and hyphens only, 3 to 6 words, no accents, no store name, no price.\n"
 					. "- seo_title: page title in Vietnamese with accents, at most 60 characters, starting with the product name.\n"
 					. "- seo_description: meta description in Vietnamese with accents, at most 155 characters, describing the bouquet and how to order.\n"
@@ -273,7 +273,7 @@ class GOCNHAKIM_IG_Gemini {
 
 		return array(
 			'title'           => self::clean_text( $decoded['title'] ?? '', 80 ),
-			'description'     => self::clean_text( $decoded['description'] ?? '', 600 ),
+			'description'     => self::clean_text( $decoded['description'] ?? '', 1200 ),
 			'slug'            => $slug,
 			'seo_title'       => self::clean_text( $decoded['seo_title'] ?? '', 60 ),
 			'seo_description' => self::clean_text( $decoded['seo_description'] ?? '', 155 ),

@@ -26,6 +26,7 @@ class GOCNHAKIM_IG_Sync {
 	const REPORT_OPTION = 'gocnhakim_ig_last_report';
 	const AVATAR_ID_OPTION   = 'gocnhakim_ig_avatar_id';   // Attachment ID of the synced profile photo.
 	const AVATAR_HASH_OPTION = 'gocnhakim_ig_avatar_hash'; // MD5 of that photo, to detect a change.
+	const PROFILE_SYNCED_OPTION = 'gocnhakim_ig_profile_synced_at'; // When the profile was last read (Unix time).
 	const MAX_PAGES     = 5;  // Official API: 5 pages of 50 posts. A longer feed skips removals.
 	const REFRESH_DAYS  = 30; // Official API: refresh the token once it is this old. A token lasts 60 days.
 
@@ -181,12 +182,19 @@ class GOCNHAKIM_IG_Sync {
 	 * @return void
 	 */
 	private function sync_avatar() {
+		// The profile (photo and follower count) is read once a day. Product syncs can run more often than that.
+		$last_read = (int) get_option( self::PROFILE_SYNCED_OPTION, 0 );
+		if ( $last_read > 0 && time() - $last_read < 23 * HOUR_IN_SECONDS ) {
+			return;
+		}
+
 		$profile = GOCNHAKIM_IG_Apify::fetch_profile( $this->settings['apify_token'], $this->settings['apify_username'] );
 		if ( is_wp_error( $profile ) ) {
 			$this->report['errors'][] = __( 'Could not read the profile photo.', 'gocnhakim-instagram-sync' ) . ' ' . $profile->get_error_message();
 			return;
 		}
-		// The follower count is kept for the shop page. It is updated on every sync.
+		update_option( self::PROFILE_SYNCED_OPTION, time(), false );
+		// The follower count is kept for the shop page. It is updated with the profile, once a day.
 		if ( null !== $profile['followers'] ) {
 			update_option( 'gocnhakim_ig_followers', (int) $profile['followers'], false );
 		}

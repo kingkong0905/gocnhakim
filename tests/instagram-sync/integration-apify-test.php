@@ -197,6 +197,12 @@ save_settings(
 	)
 );
 
+// Instagram dates: B is the oldest and C the newest. Products are created in the order A, B, C, so the
+// shop must sort by Instagram date, not by creation date.
+$post_a['timestamp'] = '2026-12-01T10:00:00.000Z';
+$post_b['timestamp'] = '2026-11-15T10:00:00.000Z';
+$post_c['timestamp'] = '2026-12-03T10:00:00.000Z';
+
 echo '--- Scenario 1: check the Apify token ---' . PHP_EOL;
 $account = GOCNHAKIM_IG_Apify::check_token( 'APIFY-TEST-TOKEN' );
 check( 'S1 token check returns the Apify account name', 'test-apify' === $account );
@@ -308,6 +314,26 @@ set_theme_mod( 'kf_avatar', 'https://example.test/custom.png' );
 check( 'S9 a photo uploaded in the Customizer wins', 'https://example.test/custom.png' === get_theme_mod( 'kf_avatar' ) );
 remove_theme_mod( 'kf_avatar' );
 check( 'S9 without a Customizer photo, the synced photo is shown', wp_get_attachment_url( $new_id ) === get_theme_mod( 'kf_avatar' ) );
+
+echo '--- Scenario 10: the shop lists the newest Instagram post first ---' . PHP_EOL;
+$GLOBALS['apify']['items'] = array( $post_a, $post_b, $post_c );
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S10 sync ok', 'ok' === $report['status'] );
+$c = product_for( '1003' );
+$c->set_status( 'publish' );
+$c->save();
+// Scenario 8 trashed product A. Restore it for the shop check.
+$a = product_for( '1001' );
+wp_untrash_post( $a->get_id() );
+$a = product_for( '1001' );
+$a->set_status( 'publish' );
+$a->save();
+$query    = kf_shop_query( array( 'posts_per_page' => 10 ) );
+$order    = wp_list_pluck( $query->posts, 'ID' );
+$expected = array( product_for( '1003' )->get_id(), product_for( '1001' )->get_id(), product_for( '1002' )->get_id() );
+check( 'S10 order is C (Dec 3), A (Dec 1), B (Nov 15) (expected ' . implode( ',', $expected ) . ', got ' . implode( ',', $order ) . ')', $order === $expected );
+check( 'S10 Instagram time stored on the product', strtotime( '2026-12-03T10:00:00.000Z' ) === (int) get_post_meta( $expected[0], '_ig_timestamp', true ) );
+check( 'S10 product detail "other products" uses the same order', $order[0] === $expected[0] );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

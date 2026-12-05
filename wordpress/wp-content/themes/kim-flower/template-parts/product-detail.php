@@ -13,15 +13,10 @@ if ( ! $product ) {
 $id     = $product->get_id();
 $name   = $product->get_name();
 $price  = kf_price_html( $product );
-$others = new WP_Query(
+$others = kf_shop_query(
 	array(
-		'post_type'      => 'product',
-		'post_status'    => 'publish',
 		'post__not_in'   => array( $id ),
 		'posts_per_page' => 3,
-		'orderby'        => 'date',
-		'order'          => 'DESC',
-		'no_found_rows'  => true,
 	)
 );
 $avatar = get_theme_mod( 'kf_avatar' );

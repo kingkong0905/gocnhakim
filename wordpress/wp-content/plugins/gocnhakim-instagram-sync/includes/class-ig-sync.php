@@ -389,6 +389,8 @@ class GOCNHAKIM_IG_Sync {
 		}
 
 		$product->update_meta_data( '_ig_permalink', $permalink );
+		// Unix time of the Instagram post. The shop sorts by it, so the newest post is shown first.
+		$product->update_meta_data( '_ig_timestamp', isset( $item['timestamp'] ) ? (int) strtotime( (string) $item['timestamp'] ) : 0 );
 		$product->update_meta_data( '_ig_media_type', isset( $item['media_type'] ) ? (string) $item['media_type'] : '' );
 		$product->save();
 		$product_id = $product->get_id();

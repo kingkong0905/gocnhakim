@@ -22,6 +22,7 @@ function kim_flower_customizer_fields() {
 			'kf_tagline'           => __( 'Tagline, first line (set it here: Appearance > Customize > Shop profile)', 'kim-flower' ),
 			'kf_tagline_secondary' => __( 'Tagline, second line', 'kim-flower' ),
 			'kf_followers'         => __( 'Follower count shown on the shop (text, for example 2.4k)', 'kim-flower' ),
+			'kf_phone'             => __( 'Call button phone number (for example 0901 234 567)', 'kim-flower' ),
 		),
 		'kim_flower_labels'  => array(
 			'kf_label_shop_tab'    => __( 'Shop tab', 'kim-flower' ),
@@ -30,6 +31,7 @@ function kim_flower_customizer_fields() {
 			'kf_label_products'    => __( 'Product count, text after the number', 'kim-flower' ),
 			'kf_label_followers'   => __( 'Follower count, text after the number', 'kim-flower' ),
 			'kf_label_buy'         => __( 'Buy button', 'kim-flower' ),
+			'kf_label_call'        => __( 'Call button', 'kim-flower' ),
 			'kf_label_order_hint'  => __( 'Text under the buy button on the product page', 'kim-flower' ),
 			'kf_label_contact'     => __( 'Price text when a product has no price', 'kim-flower' ),
 			'kf_label_description' => __( 'Heading above the product description', 'kim-flower' ),

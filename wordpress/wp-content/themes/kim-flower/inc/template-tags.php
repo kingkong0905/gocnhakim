@@ -26,12 +26,14 @@ function kf_text_defaults() {
 		'kf_tagline'           => '',
 		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
 		'kf_followers'         => '2.4k',
+		'kf_phone'             => '',
 		'kf_label_shop_tab'    => 'Cửa hàng',
 		'kf_label_blog_tab'    => 'Blog',
 		'kf_label_message'     => 'Nhắn tin',
 		'kf_label_products'    => 'sản phẩm',
 		'kf_label_followers'   => 'người theo dõi',
 		'kf_label_buy'         => 'Mua ngay',
+		'kf_label_call'        => 'Gọi',
 		'kf_label_order_hint'  => 'Chọn Mua ngay để đặt hoa',
 		'kf_label_contact'     => 'Liên hệ',
 		'kf_label_description' => 'Mô tả',
@@ -97,6 +99,16 @@ function kf_tagline() {
 
 function kf_followers() {
 	return kf_text( 'kf_followers' );
+}
+
+/**
+ * Link for the Call button: tel: with the digits of the number from Appearance > Customize.
+ *
+ * @return string Empty when no number is set.
+ */
+function kf_phone_link() {
+	$digits = preg_replace( '/[^0-9+]/', '', kf_text( 'kf_phone' ) );
+	return preg_match( '/[0-9]/', $digits ) ? 'tel:' . $digits : '';
 }
 
 /**

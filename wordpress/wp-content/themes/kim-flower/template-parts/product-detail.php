@@ -50,6 +50,13 @@ $avatar = get_theme_mod( 'kf_avatar' );
 					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 				</a>
+				<?php $call = kf_phone_link(); ?>
+				<?php if ( $call ) : ?>
+					<a href="<?php echo esc_url( $call ); ?>" class="<?php echo esc_attr( KF_BTN_SECONDARY . ' mt-2 w-full' ); ?>">
+						<?php echo kf_icon( 'phone' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
+						<?php echo esc_html( kf_text( 'kf_label_call' ) ); ?>
+					</a>
+				<?php endif; ?>
 				<p class="mt-2 text-center text-xs text-muted-foreground"><?php echo esc_html( kf_text( 'kf_label_order_hint' ) ); ?></p>
 			</div>
 		</div>

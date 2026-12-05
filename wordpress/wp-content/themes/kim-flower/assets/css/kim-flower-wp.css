@@ -228,3 +228,61 @@ body.admin-bar .kf-site-header {
 		animation: none;
 	}
 }
+
+/* Product lists inside a post (the [products] shortcode): the shop's card, in a grid. The .kf-entry selectors beat the
+   list and paragraph rules that the post body sets. */
+.kf-product-list {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 1.5rem 1rem;
+	list-style: none;
+	margin: 2rem 0;
+	padding: 0;
+}
+
+@media (min-width: 640px) {
+	.kf-product-list {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+
+.kf-product-list--cols-1 {
+	grid-template-columns: minmax(0, 260px);
+}
+
+.kf-product-list--cols-2 {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kf-entry ul.kf-product-list {
+	list-style: none;
+	margin: 2rem 0;
+	padding: 0;
+}
+
+.kf-entry ul.kf-product-list > li {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+.kf-entry .kf-product-list p,
+.kf-entry .kf-product-list img {
+	margin: 0;
+}
+
+.kf-entry .kf-product-list a {
+	text-decoration: none;
+}
+
+/* Every card in a row is as tall as the tallest, so the buy buttons line up. */
+.kf-product-list > li {
+	display: flex;
+	flex-direction: column;
+}
+
+.kf-product-list > li > article {
+	flex: 1 1 auto;
+}
+

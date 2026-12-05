@@ -27,7 +27,7 @@ The plugin can read posts in two ways. Set **Where posts come from** on the sync
    - **Posts per sync:** 50 by default. Each run reads these posts again, so a smaller number costs less.
 5. **Test and run.** Click **Test connection**. The page should show the Apify account name and the
    username to read. Then click **Sync now**.
-6. **Schedule.** The default is once a day, which keeps the cost low. Hourly costs about 24 times as much.
+6. **Schedule.** The default is every hour. Each run reads the posts again, so hourly costs about 24 times as much as daily. With 50 posts per run, that is about 1,200 posts a day, or roughly $2.80 a day at $0.0023 per post. Lower **Posts per sync** or switch to daily to reduce the cost.
 
 **Terms and risk.** Apify reads posts by scraping Instagram's public pages. Instagram's terms restrict
 scraping, so the scraper can be blocked, and the data can stop coming when Instagram changes its pages.

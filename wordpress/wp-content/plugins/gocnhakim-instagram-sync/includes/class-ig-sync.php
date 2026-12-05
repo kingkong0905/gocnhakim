@@ -44,12 +44,14 @@ class GOCNHAKIM_IG_Sync {
 	}
 
 	/**
-	 * Schedules the cron event if it is missing.
+	 * Makes the cron event match the frequency in the settings. Creates it when missing, and changes it when the
+	 * setting differs (for example after an update changed the default).
 	 */
 	public static function ensure_scheduled() {
-		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
-			$settings = GOCNHAKIM_IG_Settings::get();
-			wp_schedule_event( time() + MINUTE_IN_SECONDS, $settings['frequency'], self::CRON_HOOK );
+		$settings  = GOCNHAKIM_IG_Settings::get();
+		$scheduled = wp_get_schedule( self::CRON_HOOK );
+		if ( false === $scheduled || $scheduled !== $settings['frequency'] ) {
+			self::reschedule( $settings['frequency'] );
 		}
 	}
 

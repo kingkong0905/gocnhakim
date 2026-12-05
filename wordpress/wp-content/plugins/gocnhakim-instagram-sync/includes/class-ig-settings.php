@@ -28,7 +28,7 @@ class GOCNHAKIM_IG_Settings {
 			'access_token'    => '',        // Official API only.
 			'token_issued_at' => 0,         // Official API only.
 			'ig_username'     => '',
-			'frequency'       => 'daily',   // Daily keeps Apify costs down. Each run reads every post again.
+			'frequency'       => 'hourly',  // Each run reads every post again, so hourly costs about 24 times daily.
 			'auto_publish'    => 1,
 			'on_removed'      => 'draft',
 		);

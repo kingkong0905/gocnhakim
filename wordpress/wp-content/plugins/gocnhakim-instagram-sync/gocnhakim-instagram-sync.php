@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: gocnhakim Instagram Sync
- * Description: Imports Instagram posts as WooCommerce products. The name and price come from the caption.
- * Version: 1.1.0
+ * Description: Imports Instagram posts as WooCommerce products. The name and price come from the caption. Optional: serves product photos from Cloudflare Images.
+ * Version: 1.2.0
  * Requires at least: 6.5
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -14,15 +14,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'GOCNHAKIM_IG_VERSION', '1.1.0' );
+define( 'GOCNHAKIM_IG_VERSION', '1.2.0' );
 define( 'GOCNHAKIM_IG_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-parser.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-settings.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-api.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-apify.php';
+require_once GOCNHAKIM_IG_DIR . 'includes/class-cf-images.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-sync.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-admin.php';
+require_once GOCNHAKIM_IG_DIR . 'includes/class-cf-admin.php';
 
 /**
  * Hooks are added after all plugins load, so WooCommerce is available.
@@ -36,6 +38,8 @@ function gocnhakim_ig_boot() {
 	add_action( GOCNHAKIM_IG_Sync::CRON_HOOK, array( 'GOCNHAKIM_IG_Sync', 'run_from_cron' ) );
 	add_action( 'init', array( 'GOCNHAKIM_IG_Sync', 'ensure_scheduled' ) );
 	GOCNHAKIM_IG_Admin::init();
+	GOCNHAKIM_IG_Cloudflare_Admin::init();
+	GOCNHAKIM_IG_Cloudflare::init();
 }
 add_action( 'plugins_loaded', 'gocnhakim_ig_boot' );
 

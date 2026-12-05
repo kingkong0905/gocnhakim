@@ -77,6 +77,29 @@ add_filter(
 			}
 		}
 
+		if ( 'api.cloudflare.com' === $host ) {
+			$method = isset( $args['method'] ) ? $args['method'] : 'GET';
+			$GLOBALS['apify']['cf_calls'][] = array(
+				'method' => $method,
+				'auth'   => isset( $args['headers']['Authorization'] ) ? $args['headers']['Authorization'] : '',
+			);
+			if ( 'POST' === $method ) {
+				$GLOBALS['apify']['cf_uploads'] = ( isset( $GLOBALS['apify']['cf_uploads'] ) ? $GLOBALS['apify']['cf_uploads'] : 0 ) + 1;
+				$GLOBALS['apify']['cf_multipart_ok'] = isset( $args['body'] ) && false !== strpos( $args['body'], 'name="file"; filename=' );
+				$id = 'cf-img-' . $GLOBALS['apify']['cf_uploads'];
+				return apify_json(
+					array(
+						'success' => true,
+						'result'  => array(
+							'id'       => $id,
+							'variants' => array( 'https://imagedelivery.net/acct/' . $id . '/thumb', 'https://imagedelivery.net/acct/' . $id . '/public' ),
+						),
+					)
+				);
+			}
+			return apify_json( array( 'success' => true, 'result' => array() ) );
+		}
+
 		if ( 'scontent.cdninstagram.com' === $host ) {
 			$GLOBALS['apify']['image_fetches']++;
 			if ( false !== strpos( $path, 'avatar' ) ) {
@@ -192,6 +215,9 @@ save_settings(
 		'apify_token'    => 'APIFY-TEST-TOKEN',
 		'apify_username' => 'kim.officialforwork',
 		'apify_limit'    => 50,
+		'cf_enabled'     => 1,
+		'cf_account_id'  => 'acc123',
+		'cf_api_token'   => 'CF-TOKEN',
 		'auto_publish'   => 1,
 		'on_removed'     => 'draft',
 	)
@@ -334,6 +360,25 @@ $expected = array( product_for( '1003' )->get_id(), product_for( '1001' )->get_i
 check( 'S10 order is C (Dec 3), A (Dec 1), B (Nov 15) (expected ' . implode( ',', $expected ) . ', got ' . implode( ',', $order ) . ')', $order === $expected );
 check( 'S10 Instagram time stored on the product', strtotime( '2026-12-03T10:00:00.000Z' ) === (int) get_post_meta( $expected[0], '_ig_timestamp', true ) );
 check( 'S10 product detail "other products" uses the same order', $order[0] === $expected[0] );
+
+echo '--- Scenario 11: product photos go to Cloudflare once and are served from there ---' . PHP_EOL;
+check( 'S11 one Cloudflare upload per product photo (4)', 4 === (int) $GLOBALS['apify']['cf_uploads'] );
+check( 'S11 upload was multipart with a file field', true === ( isset( $GLOBALS['apify']['cf_multipart_ok'] ) ? $GLOBALS['apify']['cf_multipart_ok'] : false ) );
+check( 'S11 Cloudflare calls used the bearer token', 'Bearer CF-TOKEN' === $GLOBALS['apify']['cf_calls'][0]['auth'] );
+$p_a = product_for( '1001' );
+$img = $p_a->get_image_id();
+$cf  = (string) get_post_meta( $img, '_cf_url', true );
+check( 'S11 photo has a Cloudflare delivery URL (' . $cf . ')', 0 === strpos( $cf, 'https://imagedelivery.net/acct/' ) );
+check( 'S11 wp_get_attachment_url serves the Cloudflare URL', $cf === wp_get_attachment_url( $img ) );
+$src = wp_get_attachment_image_src( $img, 'full' );
+check( 'S11 image src is the Cloudflare URL', is_array( $src ) && $cf === $src[0] );
+$before = (int) $GLOBALS['apify']['cf_uploads'];
+$report = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
+check( 'S11 a second sync uploads nothing again', $before === (int) $GLOBALS['apify']['cf_uploads'] && 'ok' === $report['status'] );
+save_settings( array( 'cf_enabled' => 0 ) );
+check( 'S11 with Cloudflare off, the WordPress copy is served', false === strpos( wp_get_attachment_url( $img ), 'imagedelivery.net' ) );
+save_settings( array( 'cf_enabled' => 1 ) );
+check( 'S11 with Cloudflare on again, the Cloudflare URL is served', $cf === wp_get_attachment_url( $img ) );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

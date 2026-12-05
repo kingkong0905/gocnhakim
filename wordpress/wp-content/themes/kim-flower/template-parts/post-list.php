@@ -1,15 +1,27 @@
 <?php
 /**
- * Blog list: post cards in the design's grid, with pagination. Used by home.php and index.php.
+ * Blog list: post cards in the design's grid. 6 posts are shown first. More load when the visitor scrolls down.
+ * Used by home.php and index.php.
  *
  * @package kim_flower
  */
+
+$kf_paged = kf_current_page();
+$kf_posts = new WP_Query(
+	array(
+		'post_type'           => 'post',
+		'post_status'         => 'publish',
+		'posts_per_page'      => 6,
+		'paged'               => $kf_paged,
+		'ignore_sticky_posts' => true,
+	)
+);
 ?>
-<?php if ( have_posts() ) : ?>
-	<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
+<?php if ( $kf_posts->have_posts() ) : ?>
+	<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3" data-kf-grid>
 		<?php
-		while ( have_posts() ) :
-			the_post();
+		while ( $kf_posts->have_posts() ) :
+			$kf_posts->the_post();
 			?>
 			<a class="group block min-w-0" href="<?php the_permalink(); ?>">
 				<div class="aspect-[4/3] overflow-hidden bg-muted">
@@ -24,9 +36,10 @@
 			</a>
 		<?php endwhile; ?>
 	</div>
-	<div class="kf-pagination pb-16">
-		<?php the_posts_pagination(); ?>
-	</div>
+	<?php
+	wp_reset_postdata();
+	kf_load_more_sentinel( $kf_posts->max_num_pages, $kf_paged );
+	?>
 <?php else : ?>
 	<p class="py-12 text-center text-muted-foreground"><?php echo esc_html( kf_text( 'kf_label_no_posts' ) ); ?></p>
 <?php endif; ?>

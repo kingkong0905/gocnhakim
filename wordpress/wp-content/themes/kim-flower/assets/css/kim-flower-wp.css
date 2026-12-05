@@ -75,7 +75,15 @@ body.admin-bar .kf-site-header {
 	margin: 1em 0;
 }
 
-/* Pagination for the blog list. */
+/* Page links for the shop and the blog. paginate_links() outputs the links directly inside the nav. */
+.kf-pagination {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 8px;
+}
+
 .kf-pagination .nav-links {
 	display: flex;
 	justify-content: center;

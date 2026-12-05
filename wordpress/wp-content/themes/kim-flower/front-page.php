@@ -1,7 +1,7 @@
 <?php
 /**
  * Shop page: profile, tabs and the product grid. Products come from WooCommerce, imported from Instagram,
- * newest Instagram post first.
+ * newest Instagram post first. 12 products are shown first. More load when the visitor scrolls down.
  *
  * @package kim_flower
  */
@@ -9,18 +9,25 @@
 get_header();
 get_template_part( 'template-parts/profile' );
 get_template_part( 'template-parts/tabs', null, array( 'active' => 'shop' ) );
+
+$kf_paged    = kf_current_page();
+$kf_products = kf_shop_query(
+	array(
+		'posts_per_page' => 12,
+		'paged'          => $kf_paged,
+		'no_found_rows'  => false,
+	)
+);
 ?>
 
-<div class="grid grid-cols-2 gap-1 pb-16 sm:grid-cols-3 sm:gap-4">
+<div class="grid grid-cols-2 gap-1 sm:grid-cols-3 sm:gap-4" data-kf-grid>
 	<?php
-	$products = kf_shop_query( array( 'posts_per_page' => 24 ) );
-
-	if ( $products->have_posts() ) {
-		while ( $products->have_posts() ) {
-			$products->the_post();
-			$product = wc_get_product( get_the_ID() );
-			if ( $product ) {
-				kf_product_card( $product );
+	if ( $kf_products->have_posts() ) {
+		while ( $kf_products->have_posts() ) {
+			$kf_products->the_post();
+			$kf_product = wc_get_product( get_the_ID() );
+			if ( $kf_product ) {
+				kf_product_card( $kf_product );
 			}
 		}
 		wp_reset_postdata();
@@ -31,4 +38,5 @@ get_template_part( 'template-parts/tabs', null, array( 'active' => 'shop' ) );
 </div>
 
 <?php
+kf_load_more_sentinel( $kf_products->max_num_pages, $kf_paged );
 get_footer();

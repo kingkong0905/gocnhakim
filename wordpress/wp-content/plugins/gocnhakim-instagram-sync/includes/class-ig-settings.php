@@ -31,6 +31,12 @@ class GOCNHAKIM_IG_Settings {
 			'frequency'       => 'hourly',  // Each run reads every post again, so hourly costs about 24 times daily.
 			'auto_publish'    => 1,
 			'on_removed'      => 'draft',
+			'cf_enabled'      => 0,         // Upload product photos to Cloudflare Images and serve them from there.
+			'cf_account_id'   => '',
+			'cf_api_token'    => '',
+			'gemini_enabled'  => 0,         // Write a product URL slug from the photo and caption for new products.
+			'gemini_api_key'  => '',
+			'gemini_model'    => '',
 		);
 	}
 

@@ -35,7 +35,7 @@ function kf_text_defaults() {
 		'kf_label_followers'   => 'người theo dõi',
 		'kf_label_buy'         => 'Mua ngay',
 		'kf_label_call'        => 'Gọi',
-		'kf_label_zalo'        => 'Zalo',
+		'kf_label_zalo'        => 'Đặt qua Zalo',
 		'kf_label_order_hint'  => 'Chọn Mua ngay hoặc Gọi để đặt hoa',
 		'kf_label_contact'     => 'Liên hệ',
 		'kf_label_description' => 'Mô tả',
@@ -217,7 +217,7 @@ function kf_initials() {
  * @param string $alt        Alt text.
  * @param string $class      Image classes.
  */
-function kf_product_image( $product_id, $size, $alt, $class, $sizes = '' ) {
+function kf_product_image( $product_id, $size, $alt, $class, $sizes = '', $loading = '' ) {
 	if ( has_post_thumbnail( $product_id ) ) {
 		$kf_attr = array(
 				'class' => $class,
@@ -225,6 +225,9 @@ function kf_product_image( $product_id, $size, $alt, $class, $sizes = '' ) {
 			);
 			if ( '' !== $sizes ) {
 				$kf_attr['sizes'] = $sizes;
+			}
+			if ( '' !== $loading ) {
+				$kf_attr['loading'] = $loading; // 'lazy' below the fold, 'eager' for the first photos.
 			}
 			echo get_the_post_thumbnail( $product_id, $size, $kf_attr ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- core markup.
 		return;
@@ -262,7 +265,7 @@ function kf_subtitle( $product ) {
  * @param WC_Product $product Product.
  * @param bool       $compact Show only the photo and name.
  */
-function kf_product_card( $product, $compact = false ) {
+function kf_product_card( $product, $compact = false, $loading = 'lazy' ) {
 	$id    = $product->get_id();
 	$name  = $product->get_name();
 	$price = kf_price_html( $product );
@@ -270,7 +273,7 @@ function kf_product_card( $product, $compact = false ) {
 	?>
 	<article class="flex min-w-0 flex-col">
 		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( kf_card_url( $product ) ); ?>">
-			<?php kf_product_image( $id, 'large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105', '(min-width: 640px) 33vw, 50vw' ); ?>
+			<?php kf_product_image( $id, 'medium_large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105', '(min-width: 640px) 33vw, 50vw', $loading ); ?>
 		</a>
 		<div class="flex flex-1 flex-col p-2">
 			<p class="truncate text-sm font-semibold"><?php echo esc_html( $name ); ?></p>

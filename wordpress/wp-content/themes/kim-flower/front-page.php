@@ -27,7 +27,8 @@ $kf_products = kf_shop_query(
 			$kf_products->the_post();
 			$kf_product = wc_get_product( get_the_ID() );
 			if ( $kf_product ) {
-				kf_product_card( $kf_product );
+				// The first four photos of the first page load at once; the rest load as the visitor scrolls.
+				kf_product_card( $kf_product, false, $kf_products->current_post < 4 && 1 === $kf_paged ? 'eager' : 'lazy' );
 			}
 		}
 		wp_reset_postdata();

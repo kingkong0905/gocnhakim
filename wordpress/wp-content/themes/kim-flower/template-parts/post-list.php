@@ -26,7 +26,7 @@ $kf_posts = new WP_Query(
 			<a class="group block min-w-0" href="<?php the_permalink(); ?>">
 				<div class="aspect-[4/3] overflow-hidden bg-muted">
 					<?php if ( has_post_thumbnail() ) : ?>
-						<?php the_post_thumbnail( 'large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105', 'sizes' => '(min-width: 640px) 33vw, 100vw', 'alt' => kim_flower_thumb_alt( get_post_thumbnail_id() ) ) ); ?>
+						<?php the_post_thumbnail( 'large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105', 'sizes' => '(min-width: 640px) 33vw, 100vw', 'alt' => kim_flower_thumb_alt( get_post_thumbnail_id() ), 'loading' => $kf_posts->current_post < 3 && 1 === $kf_paged ? 'eager' : 'lazy' ) ); ?>
 					<?php else : ?>
 						<div class="flex size-full items-center justify-center text-primary/40"><?php echo kf_icon( 'flower2', 'size-12' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?></div>
 					<?php endif; ?>

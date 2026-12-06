@@ -16,6 +16,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'GOCNHAKIM_IG_TESTS' ) ) {
 class GOCNHAKIM_IG_R2 {
 
 	const UPLOADED_META = '_r2_uploaded';
+	const FILES_META    = '_r2_files'; // Local file (relative to uploads) => object name in R2.
 	const QUEUE_OPTION  = 'gocnhakim_r2_resync_queue';
 	const RESULT_OPTION = 'gocnhakim_r2_resync_result';
 	const BATCH_HOOK    = 'gocnhakim_r2_resync_batch';
@@ -85,6 +86,11 @@ class GOCNHAKIM_IG_R2 {
 
 		$upload  = wp_upload_dir();
 		$basedir = $upload['basedir'];
+		$main    = $files[0];
+		$stem    = pathinfo( $main, PATHINFO_FILENAME );
+		$base    = self::file_base( (int) $attachment_id );
+
+		$mapping = array();
 		foreach ( $files as $relative ) {
 			$path = $basedir . '/' . $relative;
 			if ( ! is_readable( $path ) ) {
@@ -97,15 +103,125 @@ class GOCNHAKIM_IG_R2 {
 				return new WP_Error( 'gocnhakim_r2_file', __( 'Could not read the image file.', 'gocnhakim-instagram-sync' ) );
 			}
 
-			$type   = wp_check_filetype( $relative );
-			$result = self::put_object( $settings, 'uploads/' . $relative, $contents, $type['type'] ? $type['type'] : 'application/octet-stream' );
+			// The original and each size keep WordPress' naming, with the product name in place of the file name.
+			$suffix = $relative === $main ? '' : substr( pathinfo( $relative, PATHINFO_FILENAME ), strlen( $stem ) );
+			$dir    = dirname( $relative );
+			$dir    = '.' === $dir ? '' : $dir . '/';
+
+			$webp = self::to_webp( $path );
+			if ( null !== $webp ) {
+				$contents = $webp;
+				$ext      = 'webp';
+				$mime     = 'image/webp';
+			} else {
+				$ext  = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
+				$type = wp_check_filetype( $relative );
+				$mime = $type['type'] ? $type['type'] : 'application/octet-stream';
+			}
+
+			$target = $dir . $base . $suffix . '.' . $ext;
+			$result = self::put_object( $settings, 'uploads/' . $target, $contents, $mime );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
+			$mapping[ $relative ] = $target;
 		}
 
+		update_post_meta( $attachment_id, self::FILES_META, $mapping );
 		update_post_meta( $attachment_id, self::UPLOADED_META, '1' );
 		return true;
+	}
+
+	/**
+	 * File name for the photos of an attachment: the product (or post) name, slugified, and the attachment ID so two
+	 * photos with the same name do not clash. Example: bo-hoa-cam-tu-cau-xanh-pastel-4321.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return string
+	 */
+	private static function file_base( $attachment_id ) {
+		$title    = '';
+		$products = get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => 'any',
+				'numberposts'    => 1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				'meta_query'     => array(
+					'relation' => 'OR',
+					array(
+						'key'   => '_thumbnail_id',
+						'value' => (string) $attachment_id,
+					),
+					array(
+						'key'     => '_product_image_gallery',
+						'value'   => '(^|,)' . (int) $attachment_id . '(,|$)',
+						'compare' => 'REGEXP',
+					),
+				),
+			)
+		);
+		if ( $products ) {
+			$title = get_the_title( $products[0] );
+		}
+		if ( '' === $title ) {
+			$posts = get_posts(
+				array(
+					'post_type'     => 'post',
+					'post_status'   => 'any',
+					'numberposts'   => 1,
+					'fields'        => 'ids',
+					'no_found_rows' => true,
+					'meta_key'      => '_thumbnail_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- one lookup per photo.
+					'meta_value'    => (string) $attachment_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- as above.
+				)
+			);
+			if ( $posts ) {
+				$title = get_the_title( $posts[0] );
+			}
+		}
+		if ( '' === $title ) {
+			$title = get_the_title( $attachment_id );
+		}
+
+		$slug = sanitize_title( $title );
+		return ( '' !== $slug ? $slug : 'bo-hoa' ) . '-' . (int) $attachment_id;
+	}
+
+	/**
+	 * The photo as WebP (quality 82). Null when it cannot be converted, so the original is uploaded.
+	 *
+	 * @param string $path Local file.
+	 * @return string|null File bytes.
+	 */
+	private static function to_webp( $path ) {
+		if ( ! function_exists( 'imagewebp' ) ) {
+			return null;
+		}
+
+		$ext = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
+		$im  = null;
+		if ( 'jpg' === $ext || 'jpeg' === $ext ) {
+			$im = @imagecreatefromjpeg( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a broken file is handled below.
+		} elseif ( 'png' === $ext ) {
+			$im = @imagecreatefrompng( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+			if ( $im ) {
+				imagepalettetotruecolor( $im );
+				imagealphablending( $im, true );
+				imagesavealpha( $im, true );
+			}
+		} elseif ( 'gif' === $ext ) {
+			$im = @imagecreatefromgif( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
+		}
+		if ( ! $im ) {
+			return null;
+		}
+
+		ob_start();
+		imagewebp( $im, null, 82 );
+		$bytes = ob_get_clean();
+		return is_string( $bytes ) && '' !== $bytes ? $bytes : null;
 	}
 
 	/**
@@ -526,7 +642,10 @@ class GOCNHAKIM_IG_R2 {
 		if ( 0 !== strpos( $url, $base ) ) {
 			return (string) $url;
 		}
-		return rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/' . substr( $url, strlen( $base ) );
+		$relative = substr( $url, strlen( $base ) );
+		$mapping  = get_post_meta( (int) $attachment_id, self::FILES_META, true );
+		$target   = is_array( $mapping ) && isset( $mapping[ $relative ] ) ? $mapping[ $relative ] : $relative; // Photos uploaded before the names changed keep theirs.
+		return rtrim( (string) $settings['r2_public_url'], '/' ) . '/uploads/' . $target;
 	}
 
 	/**

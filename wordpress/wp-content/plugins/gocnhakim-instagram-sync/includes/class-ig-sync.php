@@ -388,11 +388,12 @@ class GOCNHAKIM_IG_Sync {
 		}
 		$description = $this->description_html( $caption, $permalink );
 		if ( $kept && '' !== (string) $product->get_meta( '_kf_gemini_description' ) ) {
-			$description = $this->gemini_description_html( (string) $product->get_meta( '_kf_gemini_description' ), $permalink );
+			$description = $this->gemini_description_html( (string) $product->get_meta( '_kf_gemini_description' ), $permalink, (array) $product->get_meta( '_kf_gemini_details' ) );
 		}
 		if ( ! $is_new && ! $kept ) {
 			$product->delete_meta_data( '_kf_gemini_title' );
 			$product->delete_meta_data( '_kf_gemini_description' );
+			$product->delete_meta_data( '_kf_gemini_details' );
 		}
 		$product->set_name( $name );
 		$product->set_description( $description );
@@ -773,13 +774,8 @@ class GOCNHAKIM_IG_Sync {
 	 * @param string $permalink Instagram post link.
 	 * @return string
 	 */
-	private function gemini_description_html( $text, $permalink ) {
-		$html = wp_kses_post( wpautop( esc_html( $text ) ) );
-		if ( '' !== $permalink ) {
-			$html .= '<p><a href="' . esc_url( $permalink ) . '" target="_blank" rel="noopener">'
-				. esc_html__( 'View on Instagram', 'gocnhakim-instagram-sync' ) . '</a></p>';
-		}
-		return $html;
+	private function gemini_description_html( $text, $permalink, $details = array() ) {
+		return GOCNHAKIM_IG_Gemini::description_html( $text, $permalink, $details );
 	}
 
 	/**

@@ -17,6 +17,8 @@ class GOCNHAKIM_IG_Gemini {
 	const API         = 'https://generativelanguage.googleapis.com/v1beta';
 	const MODELS_META = 'gocnhakim_gemini_models';
 	const MAX_IMAGE   = 4000000; // Bytes. Larger photos are sent without the image.
+	// The delivery line of every product description (the shop's wording).
+	const DELIVERY_NOTE = 'Giao hỏa tốc nội thành TP.HCM (1–2 giờ).';
 	const MIN_INTERVAL = 4;      // Seconds between two requests. Free-tier quotas limit requests per minute.
 
 	private static $last_request = 0.0;
@@ -84,7 +86,13 @@ class GOCNHAKIM_IG_Gemini {
 					. "Look at the photo and read the Instagram caption. Describe the flowers and colours you see.\n\n"
 					. "Reply with JSON only, with these keys:\n"
 					. "- title: product name in Vietnamese with accents, 3 to 8 words, no price, no hashtags, no emoji.\n"
-					. "- description: product description in Vietnamese with accents, 5 to 7 sentences (about 80 to 120 words) about the flowers, their colours and shapes, the mood they create, and the occasions they suit, such as gifts, birthdays or a home; no price, no hashtags, no emoji.\n"
+					. "- description: product description in Vietnamese with accents, 5 to 7 sentences (about 80 to 120 words) about the flowers, their colours and shapes, the mood they create, and the occasions they suit; no hashtags, no emoji.\n"
+					. "- details: a list of 4 objects with keys label and value, in this order, in Vietnamese with accents:\n"
+					. "  1. label 'Thành phần hoa': the flowers and leaves you see, for example cẩm tú cầu xanh pastel, cẩm chướng hồng, lá bạc.\n"
+					. "  2. label 'Kích thước & đóng gói': the height and the packaging you see, for example about 30 to 35 cm and a clear bag; if you cannot tell, write 'Liên hệ shop để biết kích thước'.\n"
+					. "  3. label 'Dịp tặng phù hợp': the occasions it suits, for example sinh nhật, kỷ niệm, tốt nghiệp, tặng mẹ, 20/10, 8/3.\n"
+					. "  4. label 'Giao hàng': write exactly: " . self::DELIVERY_NOTE . "\n"
+					. "- Prices: write any price as 89.000 ₫ (a dot between the thousands, a space, then ₫). Never write 89 ₫, 89k or 89000.\n"
 					. "- slug: URL slug, lowercase ASCII letters, digits and hyphens only, 3 to 6 words, no accents, no store name, no price.\n"
 					. "- seo_title: page title in Vietnamese with accents, at most 60 characters, starting with the product name.\n"
 					. "- seo_description: meta description in Vietnamese with accents, at most 155 characters, describing the bouquet and how to order.\n"
@@ -162,8 +170,9 @@ class GOCNHAKIM_IG_Gemini {
 			$product->update_meta_data( '_gemini_slug', $content['slug'] );
 		}
 		if ( '' !== $content['description'] ) {
-			$product->set_description( self::description_html( $content['description'], (string) $product->get_meta( '_ig_permalink' ) ) );
+			$product->set_description( self::description_html( $content['description'], (string) $product->get_meta( '_ig_permalink' ), $content['details'] ) );
 			$product->update_meta_data( '_kf_gemini_description', $content['description'] );
+			$product->update_meta_data( '_kf_gemini_details', $content['details'] );
 			$product->update_meta_data( '_kf_gemini_caption_hash', (string) $product->get_meta( '_ig_caption_hash' ) );
 		}
 		if ( '' !== $content['seo_title'] ) {
@@ -198,8 +207,15 @@ class GOCNHAKIM_IG_Gemini {
 	 * @param string $permalink Instagram post link.
 	 * @return string
 	 */
-	public static function description_html( $text, $permalink ) {
+	public static function description_html( $text, $permalink, $details = array() ) {
 		$html = wp_kses_post( wpautop( esc_html( $text ) ) );
+		if ( ! empty( $details ) ) {
+			$html .= '<ul class="kf-details">';
+			foreach ( $details as $item ) {
+				$html .= '<li><strong>' . esc_html( $item['label'] ) . ':</strong> ' . esc_html( $item['value'] ) . '</li>';
+			}
+			$html .= '</ul>';
+		}
 		if ( '' !== $permalink ) {
 			$html .= '<p><a href="' . esc_url( $permalink ) . '" target="_blank" rel="noopener">' . esc_html__( 'View on Instagram', 'gocnhakim-instagram-sync' ) . '</a></p>';
 		}
@@ -273,10 +289,11 @@ class GOCNHAKIM_IG_Gemini {
 
 		return array(
 			'title'           => self::clean_text( $decoded['title'] ?? '', 80 ),
-			'description'     => self::clean_text( $decoded['description'] ?? '', 1200 ),
+			'description'     => self::format_prices( self::clean_text( $decoded['description'] ?? '', 2000 ) ),
+			'details'         => self::clean_details( $decoded['details'] ?? null ),
 			'slug'            => $slug,
 			'seo_title'       => self::clean_text( $decoded['seo_title'] ?? '', 60 ),
-			'seo_description' => self::clean_text( $decoded['seo_description'] ?? '', 155 ),
+			'seo_description' => self::format_prices( self::clean_text( $decoded['seo_description'] ?? '', 155 ) ),
 			'alt_text'        => self::clean_text( $decoded['alt_text'] ?? '', 125 ),
 		);
 	}
@@ -286,6 +303,75 @@ class GOCNHAKIM_IG_Gemini {
 	 * @param int   $limit Maximum characters.
 	 * @return string
 	 */
+	/**
+	 * The details block: up to 5 label and value pairs. The delivery line always has the shop's wording.
+	 *
+	 * @param mixed $value Details from the model.
+	 * @return array[]
+	 */
+	private static function clean_details( $value ) {
+		$items = array();
+		if ( is_array( $value ) ) {
+			foreach ( $value as $item ) {
+				if ( ! is_array( $item ) ) {
+					continue;
+				}
+				$label = self::clean_text( $item['label'] ?? '', 40 );
+				$text  = self::format_prices( self::clean_text( $item['value'] ?? '', 240 ) );
+				if ( '' === $label || '' === $text ) {
+					continue;
+				}
+				if ( self::is_delivery( $label ) ) {
+					$label = 'Giao hàng';
+					$text  = self::DELIVERY_NOTE;
+				}
+				$items[] = array(
+					'label' => $label,
+					'value' => $text,
+				);
+			}
+		}
+		foreach ( $items as $item ) {
+			if ( self::is_delivery( $item['label'] ) ) {
+				return array_slice( $items, 0, 5 );
+			}
+		}
+		$items[] = array(
+			'label' => 'Giao hàng',
+			'value' => self::DELIVERY_NOTE,
+		);
+		return array_slice( $items, 0, 5 );
+	}
+
+	/**
+	 * @param string $label Label of a details line.
+	 * @return bool
+	 */
+	private static function is_delivery( $label ) {
+		return 1 === preg_match( '/giao\s*h[aà]ng/iu', $label );
+	}
+
+	/**
+	 * Writes every price as 89.000 ₫: "89k", "89 ₫", "89000" and "89.000đ" all become "89.000 ₫".
+	 *
+	 * @param string $text Text from the model.
+	 * @return string
+	 */
+	private static function format_prices( $text ) {
+		return (string) preg_replace_callback(
+			'/(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(k|₫|đ|vnd)(?![\p{L}\d])/iu',
+			static function ( $match ) {
+				$amount = (int) preg_replace( '/\D/', '', $match[1] );
+				// "89k" and "89 ₫" mean 89.000 đồng. A full amount such as "89.000 ₫" is kept.
+				if ( 'k' === mb_strtolower( $match[2] ) || $amount < 1000 ) {
+					$amount *= 1000;
+				}
+				return number_format( $amount, 0, ',', '.' ) . ' ₫';
+			},
+			$text
+		);
+	}
+
 	private static function clean_text( $value, $limit ) {
 		$text = is_string( $value ) ? trim( wp_strip_all_tags( $value ) ) : '';
 		return mb_substr( preg_replace( '/\s+/u', ' ', $text ), 0, $limit );

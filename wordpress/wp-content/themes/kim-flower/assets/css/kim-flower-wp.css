@@ -314,3 +314,15 @@ body.admin-bar .kf-site-header {
 	flex: 1 1 auto;
 }
 
+/* The details block under a product description: one line per detail, no bullets. */
+.kf-entry ul.kf-details {
+	list-style: none;
+	margin: 1.25rem 0 0;
+	padding: 0;
+}
+
+.kf-entry ul.kf-details > li {
+	margin: 0.4rem 0;
+	padding: 0;
+}
+

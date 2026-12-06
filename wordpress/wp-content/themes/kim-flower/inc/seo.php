@@ -338,28 +338,30 @@ function kim_flower_seo_product_head( $id ) {
 		);
 	}
 
-	$graph = array(
-		'@context' => 'https://schema.org',
-		'@graph'   => array(
-			$node,
+	// Google needs an offer with a price for a Product. A product without a price ("Liên hệ") gets only the
+	// breadcrumb, not a Product entry that Search Console would report as invalid.
+	$graph_items = '' !== $price ? array( $node ) : array();
+	$graph_items[] = array(
+		'@type'           => 'BreadcrumbList',
+		'itemListElement' => array(
 			array(
-				'@type'           => 'BreadcrumbList',
-				'itemListElement' => array(
-					array(
-						'@type'    => 'ListItem',
-						'position' => 1,
-						'name'     => $site,
-						'item'     => home_url( '/' ),
-					),
-					array(
-						'@type'    => 'ListItem',
-						'position' => 2,
-						'name'     => $name,
-						'item'     => $url,
-					),
-				),
+				'@type'    => 'ListItem',
+				'position' => 1,
+				'name'     => $site,
+				'item'     => home_url( '/' ),
+			),
+			array(
+				'@type'    => 'ListItem',
+				'position' => 2,
+				'name'     => $name,
+				'item'     => $url,
 			),
 		),
+	);
+
+	$graph = array(
+		'@context' => 'https://schema.org',
+		'@graph'   => $graph_items,
 	);
 	$json = wp_json_encode( $graph, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );
 	echo '<script type="application/ld+json">' . str_replace( '</', '<\/', (string) $json ) . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON, with "</" escaped.

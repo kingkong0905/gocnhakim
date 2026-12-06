@@ -378,6 +378,10 @@ function kim_flower_seo_head() {
 		echo '<meta property="fb:app_id" content="' . esc_attr( $fb_app_id ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 	}
 
+	if ( is_front_page() ) {
+		kim_flower_seo_home_head();
+		return;
+	}
 	if ( is_singular( 'post' ) ) {
 		kim_flower_seo_post_head( get_queried_object_id() );
 		return;
@@ -387,6 +391,16 @@ function kim_flower_seo_head() {
 	}
 }
 add_action( 'wp_head', 'kim_flower_seo_head', 5 );
+
+/**
+ * Meta description of the home page: the owner's text from Appearance > Customize > Shop profile.
+ */
+function kim_flower_seo_home_head() {
+	$description = kim_flower_seo_trim( kf_text( 'kf_home_description' ) );
+	if ( '' !== $description ) {
+		echo '<meta name="description" content="' . esc_attr( $description ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+	}
+}
 
 /**
  * Post editor: SEO title and meta description for search results.

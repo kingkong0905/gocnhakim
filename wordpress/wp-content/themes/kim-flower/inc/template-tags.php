@@ -25,6 +25,7 @@ function kf_text_defaults() {
 		'kf_instagram_url'     => '',
 		'kf_tagline'           => '',
 		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
+		'kf_home_description'  => 'Hoa tươi giao hỏa tốc nội thành TP.HCM. Chọn bó hoa trong cửa hàng, mua ngay, gọi hoặc đặt qua Zalo để đặt hoa nhanh chóng.',
 		'kf_followers'         => '',
 		'kf_phone'             => '',
 		'kf_ga_id'             => '',

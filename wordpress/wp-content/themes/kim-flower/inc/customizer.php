@@ -21,6 +21,7 @@ function kim_flower_customizer_fields() {
 			'kf_instagram_url'     => __( 'Instagram profile URL (used by the message and buy buttons)', 'kim-flower' ),
 			'kf_tagline'           => __( 'Tagline, first line (set it here: Appearance > Customize > Shop profile)', 'kim-flower' ),
 			'kf_tagline_secondary' => __( 'Tagline, second line', 'kim-flower' ),
+			'kf_home_description'  => __( 'Home page description for Google (meta description, 120 to 160 characters)', 'kim-flower' ),
 			'kf_followers'         => __( 'Follower count (leave empty to use the count from Instagram)', 'kim-flower' ),
 			'kf_phone'             => __( 'Call button phone number (for example 0901 234 567)', 'kim-flower' ),
 			'kf_fb_app_id'         => __( 'Facebook App ID (optional, from developers.facebook.com)', 'kim-flower' ),

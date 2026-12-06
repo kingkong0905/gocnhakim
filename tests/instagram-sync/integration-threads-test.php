@@ -58,7 +58,7 @@ add_filter(
 		$path  = isset( $parts['path'] ) ? $parts['path'] : '';
 
 		if ( 'api.apify.com' === $host ) {
-			if ( false !== strpos( $path, 'socialscrapers~threads-scraper' ) ) {
+			if ( false !== strpos( $path, 'futurizerush~meta-threads-scraper' ) ) {
 				$GLOBALS['tt']['th_calls'][] = isset( $args['body'] ) ? json_decode( $args['body'], true ) : null;
 				if ( 200 !== $GLOBALS['tt']['th_status'] ) {
 					return tt_json( array( 'error' => array( 'message' => 'Threads actor failed' ) ), $GLOBALS['tt']['th_status'] );
@@ -124,37 +124,60 @@ function ig_item( $id, $caption ) {
 	);
 }
 
+// One media item for threads_item(): a photo, or a video with its cover image.
 function threads_photo( $name ) {
 	return array(
-		'type'         => 'image',
-		'url'          => 'https://scontent.cdninstagram.com/' . $name . '.png',
-		'thumbnailUrl' => null,
-		'width'        => 1,
-		'height'       => 1,
-		'altText'      => null,
+		'type'  => 'photo',
+		'url'   => 'https://scontent.cdninstagram.com/' . $name . '.png',
+		'cover' => '',
 	);
 }
 
-function threads_item( $id, $text, array $media, array $extra = array() ) {
-	return array_merge(
-		array(
-			'dataType'        => 'post',
-			'id'              => $id,
-			'code'            => 'C' . $id,
-			'url'             => 'https://www.threads.com/@nasa/post/C' . $id,
-			'text'            => $text,
-			'createdAt'       => '2026-12-02T09:00:00Z',
-			'author'          => array( 'username' => 'nasa', 'fullName' => 'NASA' ),
-			'mediaType'       => count( $media ) > 1 ? 'carousel' : $media[0]['type'],
-			'media'           => $media,
-			'isReply'         => false,
-			'replyToUsername' => null,
-			'repostedPost'    => null,
-			'source'          => 'profile',
-			'input'           => 'nasa',
-		),
-		$extra
+function threads_video( $name ) {
+	return array(
+		'type'  => 'video',
+		'url'   => 'https://scontent.cdninstagram.com/' . $name . '.mp4',
+		'cover' => 'https://scontent.cdninstagram.com/' . $name . '-cover.png',
 	);
+}
+
+// A row as the futurizerush actor returns it for the account's posts tab (its README, Mode 1). One media item fills
+// media_url; several fill media_urls and media_url_types, with a video's cover listed after the video.
+function threads_item( $id, $text, array $media, array $extra = array() ) {
+	$row = array(
+		'record_type'          => 'post',
+		'post_code'            => $id,
+		'post_url'             => 'https://www.threads.com/@nasa/post/' . $id,
+		'text_content'         => $text,
+		'created_at'           => '2026-12-02T09:00:00+00:00',
+		'username'             => 'nasa',
+		'source_tab'           => 'posts',
+		'is_reply'             => false,
+		'reply_to_username'    => '',
+		'is_repost'            => false,
+		'reposted_by_username' => '',
+		'media_type'           => 'text',
+		'media_url'            => '',
+		'media_urls'           => array(),
+		'media_url_types'      => array(),
+		'video_cover_url'      => '',
+	);
+	if ( 1 === count( $media ) ) {
+		$row['media_type']      = $media[0]['type'];
+		$row['media_url']       = $media[0]['url'];
+		$row['video_cover_url'] = $media[0]['cover'];
+	} elseif ( count( $media ) > 1 ) {
+		$row['media_type'] = 'carousel';
+		foreach ( $media as $node ) {
+			$row['media_urls'][]      = $node['url'];
+			$row['media_url_types'][] = $node['type'];
+			if ( '' !== $node['cover'] ) {
+				$row['media_urls'][]      = $node['cover'];
+				$row['media_url_types'][] = 'video_cover';
+			}
+		}
+	}
+	return array_merge( $row, $extra );
 }
 
 function product_for( $media_id ) {
@@ -216,11 +239,12 @@ GOCNHAKIM_IG_Settings::update(
 
 $GLOBALS['tt']['ig_items'] = array( ig_item( '1001', "Bó hồng Instagram\nGiá: 350k" ) );
 $GLOBALS['tt']['th_items'] = array(
-	array( 'dataType' => 'profile', 'username' => 'nasa', 'fullName' => 'NASA' ),
+	array( 'record_type' => 'profile', 'username' => 'nasa', 'display_name' => 'NASA' ),
 	threads_item( 'T1', "Bó hồng Threads\nGiá 200k #hoa", array( threads_photo( 't1' ) ) ),
-	threads_item( 'T2', "Lan Threads\nGiá 300k", array( threads_photo( 't2a' ), threads_photo( 't2b' ) ) ),
+	threads_item( 'T2', "Lan Threads\nGiá 300k", array( threads_photo( 't2a' ), threads_video( 't2v' ) ) ),
 	threads_item( 'T3', 'Chỉ có chữ, không có ảnh', array() ),
-	threads_item( 'T4', 'Repost của người khác', array( threads_photo( 't4' ) ), array( 'repostedPost' => array( 'id' => '9' ) ) ),
+	threads_item( 'T4', 'Repost của người khác', array( threads_photo( 't4' ) ), array( 'reposted_by_username' => 'nasa' ) ),
+	threads_item( 'T5', 'Trả lời người khác', array( threads_photo( 't5' ) ), array( 'source_tab' => 'replies', 'is_reply' => true, 'reply_to_username' => 'someone_else' ) ),
 );
 
 echo '--- Scenario 1: Instagram and Threads are read in the same run ---' . PHP_EOL;
@@ -233,13 +257,14 @@ $t1 = product_for( 'threads:T1' );
 check( 'S1 Threads photo post created with a prefixed ID', $t1 && 'publish' === $t1->get_status() );
 check( 'S1 Threads product has its price (200000)', $t1 && '200000' === $t1->get_regular_price() );
 check( 'S1 Threads product has its photo', $t1 && $t1->get_image_id() > 0 );
-check( 'S1 Threads product keeps the post link', $t1 && 'https://www.threads.com/@nasa/post/CT1' === (string) $t1->get_meta( '_ig_permalink' ) );
+check( 'S1 Threads product keeps the post link', $t1 && 'https://www.threads.com/@nasa/post/T1' === (string) $t1->get_meta( '_ig_permalink' ) );
 $t2 = product_for( 'threads:T2' );
-check( 'S2 Threads carousel created with its photos', $t2 && $t2->get_image_id() > 0 && 1 === count( $t2->get_gallery_image_ids() ) );
+check( 'S2 Threads carousel created from its photo and video cover', $t2 && $t2->get_image_id() > 0 && 1 === count( $t2->get_gallery_image_ids() ) );
 check( 'S1 text-only Threads post is not imported', null === product_for( 'threads:T3' ) );
 check( 'S1 repost is not imported', null === product_for( 'threads:T4' ) );
+check( 'S1 reply under someone else is not imported', null === product_for( 'threads:T5' ) );
 check( 'S1 three synced products in total', 3 === synced_count() );
-check( 'S1 Threads request used the username and skips replies', 'nasa' === ( $GLOBALS['tt']['th_calls'][0]['usernames'][0] ?? '' ) && false === ( $GLOBALS['tt']['th_calls'][0]['includeReplies'] ?? true ) );
+check( 'S1 Threads request asks user mode for the account, 20 posts', 'user' === ( $GLOBALS['tt']['th_calls'][0]['mode'] ?? '' ) && 'nasa' === ( $GLOBALS['tt']['th_calls'][0]['usernames'][0] ?? '' ) && 20 === ( $GLOBALS['tt']['th_calls'][0]['max_posts'] ?? 0 ) );
 check( 'S1 Gemini called for each new product (1 Instagram, 2 Threads)', 3 === count( $GLOBALS['tt']['gemini_calls'] ) );
 check( 'S1 Gemini content saved on the Threads product', 'hoa-threads-test' === (string) $t1->get_meta( '_gemini_slug' ) );
 
@@ -271,7 +296,7 @@ set_threads( 'nasa' );
 
 echo '--- Scenario 5: a Threads post that disappears is drafted; an Instagram run does not touch it ---' . PHP_EOL;
 $GLOBALS['tt']['th_items'] = array_values( array_filter( $GLOBALS['tt']['th_items'], function ( $item ) {
-	return ! isset( $item['id'] ) || 'T2' !== $item['id'];
+	return ! isset( $item['post_code'] ) || 'T2' !== $item['post_code'];
 } ) );
 $report = run_sync();
 check( 'S5 one Threads post removed', 1 === $report['removed'] );
@@ -293,7 +318,7 @@ check( 'S7 Instagram product still published', product_for( '1001' )->get_status
 check( 'S7 Threads products not moved to draft by the empty list', product_for( 'threads:T1' )->get_status() === 'draft' && '' === (string) product_for( 'threads:T1' )->get_meta( '_ig_removed_at' ) );
 
 echo '--- Scenario 8: one source fails, the other still syncs ---' . PHP_EOL;
-$GLOBALS['tt']['th_items'] = array( threads_item( 'T1', "Bó hồng Threads\nGiá 220k #hoa", array( threads_photo( 't1' ) ) ) );
+$GLOBALS['tt']['th_items']  = array( threads_item( 'T1', "Bó hồng Threads\nGiá 220k #hoa", array( threads_photo( 't1' ) ) ) );
 $GLOBALS['tt']['th_status'] = 500;
 $GLOBALS['tt']['ig_items']  = array( ig_item( '1001', "Bó hồng Instagram\nGiá: 360k" ) );
 $report = run_sync();

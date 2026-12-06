@@ -13,7 +13,7 @@
  *    when it goes live. This also holds when the post comes back after it was removed.
  *
  * Instagram posts come from Apify (default) or from the official Instagram API. Both produce the same post shape.
- * Threads posts come from Apify (socialscrapers/threads-scraper). Their IDs are stored with a "threads:" prefix, so the
+ * Threads posts come from Apify (futurizerush/meta-threads-scraper). Their IDs are stored with a "threads:" prefix, so the
  * two sources never share a product. Both sources can run in the same sync.
  *
  * @package gocnhakim_instagram_sync
@@ -221,7 +221,8 @@ class GOCNHAKIM_IG_Sync {
 			return;
 		}
 
-		$complete = $result['read'] > 0 && $result['read'] < $limit;
+		// Compare with the number asked for, which can be higher than the setting (the actor's minimum).
+		$complete = $result['read'] > 0 && $result['read'] < $result['limit'];
 		$this->process_items( $result['posts'], $complete, 'threads' );
 		$this->sources_ok++;
 	}

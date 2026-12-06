@@ -176,8 +176,8 @@ class GOCNHAKIM_IG_Admin {
 						<tr>
 							<th scope="row"><label for="threads_limit"><?php esc_html_e( 'Threads posts per sync', 'gocnhakim-instagram-sync' ); ?></label></th>
 							<td>
-								<input type="number" id="threads_limit" name="threads_limit" min="1" max="200" step="1" value="<?php echo esc_attr( (string) $settings['threads_limit'] ); ?>">
-								<p class="description"><?php esc_html_e( 'Apify bills each Threads post it returns. Text-only posts are not imported, because a product needs a photo.', 'gocnhakim-instagram-sync' ); ?></p>
+								<input type="number" id="threads_limit" name="threads_limit" min="10" max="200" step="1" value="<?php echo esc_attr( (string) $settings['threads_limit'] ); ?>">
+								<p class="description"><?php esc_html_e( 'Between 10 and 200. Apify bills each Threads post it returns, from $2.50 per 1,000 posts (check the actor page for the current price). Text-only posts are not imported, because a product needs a photo.', 'gocnhakim-instagram-sync' ); ?></p>
 							</td>
 						</tr>
 						<tr>
@@ -266,7 +266,7 @@ class GOCNHAKIM_IG_Admin {
 		}
 		$settings['threads_username'] = $threads_username;
 		$threads_limit                = isset( $_POST['threads_limit'] ) ? (int) $_POST['threads_limit'] : 20; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
-		$settings['threads_limit']    = max( 1, min( GOCNHAKIM_THREADS_Apify::MAX_LIMIT, $threads_limit ) );
+		$settings['threads_limit']    = GOCNHAKIM_THREADS_Apify::effective_limit( $threads_limit );
 
 		$token  = self::post_text( 'access_token' );
 		$secret = self::post_text( 'app_secret' );

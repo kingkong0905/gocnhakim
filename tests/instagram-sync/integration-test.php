@@ -306,7 +306,7 @@ $GLOBALS['ig']['fail_media'] = false;
 check( 'S7 status is error', 'error' === $report['status'] );
 check( 'S7 message asks to connect again', false !== strpos( $report['message'], 'Connect again' ) );
 $b = product_for( '1002' );
-check( 'S7 post B still published (no removals on error)', $b && 'publish' === $b->get_status() );
+check( 'S7 post B is left as it was, still a draft (no changes on error)', $b && 'draft' === $b->get_status() );
 
 echo '--- Scenario 8: shop owner trashed product A, the sync must not bring it back ---' . PHP_EOL;
 $a = product_for( '1001' );

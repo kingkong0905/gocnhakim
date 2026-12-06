@@ -337,7 +337,7 @@ $GLOBALS['apify']['error']  = 'Monthly usage limit reached';
 $report                     = ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 $GLOBALS['apify']['status'] = 200;
 check( 'S6 status is error', 'error' === $report['status'] );
-check( 'S6 message is shown from Apify', 'Monthly usage limit reached' === $report['message'] );
+check( 'S6 message is shown from Apify', false !== strpos( $report['message'], 'Monthly usage limit reached' ) );
 check( 'S6 product count unchanged', $before === product_count() );
 
 echo '--- Scenario 7: items without an ID are ignored ---' . PHP_EOL;

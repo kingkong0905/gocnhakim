@@ -1,9 +1,9 @@
 <?php
 /**
- * Reads Threads posts with the Apify actor socialscrapers/threads-scraper.
+ * Reads Threads posts with the Apify actor futurizerush/meta-threads-scraper.
  *
- * It uses the same Apify token as the Instagram scraper, and needs no Meta app. The actor reads public profiles
- * from threads.com (threads.net links work too). Apify bills each returned post.
+ * It uses the same Apify token as the Instagram scraper, and needs no Meta app. The actor reads public profiles from
+ * threads.com (threads.net links work too). Apify bills each returned post.
  *
  * Each post is mapped to the same shape the Instagram sync uses (id, caption, permalink, timestamp, media_type,
  * media_url, thumbnail_url, children), so the product logic does not change. Text-only posts, reposts and replies
@@ -18,7 +18,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'GOCNHAKIM_IG_TESTS' ) ) {
 
 class GOCNHAKIM_THREADS_Apify {
 
-	const ACTOR     = 'socialscrapers~threads-scraper';
+	const ACTOR     = 'futurizerush~meta-threads-scraper';
+	const MIN_LIMIT = 10; // The actor reads at least 10 posts per account.
 	const MAX_LIMIT = 200;
 
 	/**
@@ -26,25 +27,18 @@ class GOCNHAKIM_THREADS_Apify {
 	 *
 	 * @param string $token    Apify API token.
 	 * @param string $username Threads username, or a threads.com or threads.net profile link.
-	 * @param int    $limit    Maximum posts to read (1 to 200).
-	 * @return array|WP_Error Array with 'posts' (mapped posts, newest first) and 'read' (posts the actor returned).
+	 * @param int    $limit    Maximum posts to read (MIN_LIMIT to MAX_LIMIT).
+	 * @return array|WP_Error Array with 'posts' (mapped posts, newest first), 'read' (post rows the actor returned)
+	 *                        and 'limit' (the number of posts asked for).
 	 */
 	public static function fetch_posts( $token, $username, $limit ) {
 		$username = self::parse_username( $username );
 		if ( '' === $username ) {
 			return new WP_Error( 'gocnhakim_threads_username', __( 'The Threads username is not valid.', 'gocnhakim-instagram-sync' ) );
 		}
-		$limit = max( 1, min( self::MAX_LIMIT, (int) $limit ) );
+		$limit = self::effective_limit( $limit );
 
-		$raw_items = GOCNHAKIM_IG_Apify::run_actor(
-			self::ACTOR,
-			$token,
-			array(
-				'usernames'           => array( $username ),
-				'maxPostsPerProfile'  => $limit,
-				'includeReplies'      => false,
-			)
-		);
+		$raw_items = GOCNHAKIM_IG_Apify::run_actor( self::ACTOR, $token, self::request_input( $username, $limit ) );
 		if ( is_wp_error( $raw_items ) ) {
 			return $raw_items;
 		}
@@ -52,8 +46,8 @@ class GOCNHAKIM_THREADS_Apify {
 		$posts = array();
 		$read  = 0;
 		foreach ( $raw_items as $raw ) {
-			// The same dataset also holds one "profile" item for the account. Only posts are used.
-			if ( ! is_array( $raw ) || ! isset( $raw['dataType'] ) || 'post' !== $raw['dataType'] ) {
+			// The dataset also holds a "profile" row for the account, and rows from other tabs. Only posts count.
+			if ( ! is_array( $raw ) || ! self::is_post_row( $raw ) ) {
 				continue;
 			}
 			++$read;
@@ -66,7 +60,33 @@ class GOCNHAKIM_THREADS_Apify {
 		return array(
 			'posts' => $posts,
 			'read'  => $read,
+			'limit' => $limit,
 		);
+	}
+
+	/**
+	 * The input sent to the actor: the newest posts of one account, up to the limit.
+	 *
+	 * @param string $username Threads username.
+	 * @param int    $limit    Posts to ask for.
+	 * @return array
+	 */
+	public static function request_input( $username, $limit ) {
+		return array(
+			'mode'      => 'user',
+			'usernames' => array( (string) $username ),
+			'max_posts' => self::effective_limit( $limit ),
+		);
+	}
+
+	/**
+	 * Keeps a limit between MIN_LIMIT and MAX_LIMIT, the range the actor accepts.
+	 *
+	 * @param mixed $limit Limit from the settings.
+	 * @return int
+	 */
+	public static function effective_limit( $limit ) {
+		return max( self::MIN_LIMIT, min( self::MAX_LIMIT, (int) $limit ) );
 	}
 
 	/**
@@ -91,67 +111,45 @@ class GOCNHAKIM_THREADS_Apify {
 	}
 
 	/**
-	 * Maps one post item to the sync's post shape.
+	 * Maps one post row to the sync's post shape.
 	 *
-	 * @param array  $raw      Post item from the dataset (dataType "post").
+	 * @param array  $raw      Post row from the dataset (record_type "post").
 	 * @param string $username The account being read.
-	 * @return array|null Null when the item is not a usable post of this account.
+	 * @return array|null Null when the row is not a usable post of this account.
 	 */
 	public static function map_post( array $raw, $username ) {
-		$id = isset( $raw['id'] ) && is_scalar( $raw['id'] ) ? (string) $raw['id'] : '';
+		if ( ! self::is_post_row( $raw ) ) {
+			return null;
+		}
+
+		$id = self::text_field( $raw, 'post_code' );
 		if ( '' === $id ) {
 			return null;
 		}
 
-		$author = isset( $raw['author']['username'] ) && is_string( $raw['author']['username'] ) ? $raw['author']['username'] : '';
+		$author = self::text_field( $raw, 'username' );
 		if ( '' === $author || 0 !== strcasecmp( $author, (string) $username ) ) {
 			return null; // Another account's post.
 		}
-		if ( ! empty( $raw['repostedPost'] ) ) {
+		if ( ! empty( $raw['is_repost'] ) || '' !== self::text_field( $raw, 'reposted_by_username' ) ) {
 			return null; // A repost of someone else's post.
 		}
 
-		$reply_to = isset( $raw['replyToUsername'] ) && is_string( $raw['replyToUsername'] ) ? $raw['replyToUsername'] : '';
-		if ( ! empty( $raw['isReply'] ) && '' !== $reply_to && 0 !== strcasecmp( $reply_to, (string) $username ) ) {
+		$reply_to = self::text_field( $raw, 'reply_to_username' );
+		if ( ! empty( $raw['is_reply'] ) && '' !== $reply_to && 0 !== strcasecmp( $reply_to, (string) $username ) ) {
 			return null; // A reply under someone else's post.
 		}
 
-		$media = array();
-		if ( isset( $raw['media'] ) && is_array( $raw['media'] ) ) {
-			foreach ( $raw['media'] as $node ) {
-				if ( ! is_array( $node ) ) {
-					continue;
-				}
-				$type  = isset( $node['type'] ) && is_string( $node['type'] ) ? strtolower( $node['type'] ) : '';
-				$url   = isset( $node['url'] ) && is_string( $node['url'] ) ? $node['url'] : '';
-				$thumb = isset( $node['thumbnailUrl'] ) && is_string( $node['thumbnailUrl'] ) ? $node['thumbnailUrl'] : '';
-				if ( '' === $url ) {
-					continue;
-				}
-				if ( 'image' === $type ) {
-					$media[] = array(
-						'media_type'    => 'IMAGE',
-						'media_url'     => $url,
-						'thumbnail_url' => $url,
-					);
-				} elseif ( 'video' === $type ) {
-					$media[] = array(
-						'media_type'    => 'VIDEO',
-						'media_url'     => $url,
-						'thumbnail_url' => $thumb,
-					);
-				}
-			}
-		}
+		$media = self::media_items( $raw );
 		if ( ! $media ) {
 			return null; // Text only: no photo for the product.
 		}
 
 		$post = array(
 			'id'        => $id,
-			'caption'   => isset( $raw['text'] ) && is_string( $raw['text'] ) ? $raw['text'] : '',
-			'permalink' => isset( $raw['url'] ) && is_string( $raw['url'] ) ? $raw['url'] : '',
-			'timestamp' => isset( $raw['createdAt'] ) && is_string( $raw['createdAt'] ) ? $raw['createdAt'] : '',
+			'caption'   => self::text_field( $raw, 'text_content' ),
+			'permalink' => self::text_field( $raw, 'post_url' ),
+			'timestamp' => self::text_field( $raw, 'created_at' ),
 		);
 
 		if ( count( $media ) > 1 ) {
@@ -171,5 +169,99 @@ class GOCNHAKIM_THREADS_Apify {
 		}
 
 		return $post;
+	}
+
+	/**
+	 * True for a post row from the author's posts tab. Reposts and replies come from other tabs.
+	 *
+	 * @param array $raw Row from the dataset.
+	 * @return bool
+	 */
+	private static function is_post_row( array $raw ) {
+		$tab = self::text_field( $raw, 'source_tab' );
+		return isset( $raw['record_type'] ) && 'post' === $raw['record_type'] && in_array( $tab, array( '', 'posts' ), true );
+	}
+
+	/**
+	 * The photos and videos of a post, in order. A carousel lists its items in media_urls, with a kind for each entry.
+	 * A single photo or video is in media_url, and a single video's cover is in video_cover_url.
+	 *
+	 * @param array $raw Post row from the dataset.
+	 * @return array[] Each entry has media_type (IMAGE or VIDEO), media_url and thumbnail_url.
+	 */
+	private static function media_items( array $raw ) {
+		$urls  = isset( $raw['media_urls'] ) && is_array( $raw['media_urls'] ) ? array_values( $raw['media_urls'] ) : array();
+		$kinds = isset( $raw['media_url_types'] ) && is_array( $raw['media_url_types'] ) ? array_values( $raw['media_url_types'] ) : array();
+
+		if ( $urls ) {
+			$media = array();
+			foreach ( $urls as $index => $url ) {
+				$url  = is_string( $url ) ? $url : '';
+				$kind = isset( $kinds[ $index ] ) && is_string( $kinds[ $index ] ) ? $kinds[ $index ] : '';
+				if ( '' === $url ) {
+					continue;
+				}
+				if ( 'photo' === $kind ) {
+					$media[] = self::media_node( 'IMAGE', $url, $url );
+				} elseif ( 'video' === $kind ) {
+					$media[] = self::media_node( 'VIDEO', $url, self::cover_beside( $urls, $kinds, $index ) );
+				}
+				// A video_cover entry is used as its video's thumbnail, never as an item of its own.
+			}
+			return $media;
+		}
+
+		$url = self::text_field( $raw, 'media_url' );
+		if ( '' === $url ) {
+			return array();
+		}
+		$type = strtolower( self::text_field( $raw, 'media_type' ) );
+		if ( 'photo' === $type ) {
+			return array( self::media_node( 'IMAGE', $url, $url ) );
+		}
+		if ( 'video' === $type ) {
+			return array( self::media_node( 'VIDEO', $url, self::text_field( $raw, 'video_cover_url' ) ) );
+		}
+		return array(); // A GIF, a text post, or anything else that is not a photo or video.
+	}
+
+	/**
+	 * The cover image of the video at $index: the video_cover entry right after it, or right before it.
+	 *
+	 * @param array $urls  Entries of media_urls.
+	 * @param array $kinds Entries of media_url_types.
+	 * @param int   $index Position of the video.
+	 * @return string Cover URL, or '' when there is none.
+	 */
+	private static function cover_beside( array $urls, array $kinds, $index ) {
+		foreach ( array( $index + 1, $index - 1 ) as $near ) {
+			if ( isset( $urls[ $near ], $kinds[ $near ] ) && is_string( $urls[ $near ] ) && 'video_cover' === $kinds[ $near ] ) {
+				return $urls[ $near ];
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * @param string $media_type IMAGE or VIDEO.
+	 * @param string $url        The photo or video.
+	 * @param string $thumbnail  The photo itself, or the video's cover.
+	 * @return array
+	 */
+	private static function media_node( $media_type, $url, $thumbnail ) {
+		return array(
+			'media_type'    => $media_type,
+			'media_url'     => $url,
+			'thumbnail_url' => $thumbnail,
+		);
+	}
+
+	/**
+	 * @param array  $raw Row from the dataset.
+	 * @param string $key Field name.
+	 * @return string The field's value, or '' when it is missing, null or not text.
+	 */
+	private static function text_field( array $raw, $key ) {
+		return isset( $raw[ $key ] ) && is_string( $raw[ $key ] ) ? $raw[ $key ] : '';
 	}
 }

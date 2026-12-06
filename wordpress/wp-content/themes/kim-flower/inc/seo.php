@@ -536,3 +536,51 @@ function kim_flower_content_image_alt( $content ) {
 }
 add_filter( 'the_content', 'kim_flower_content_image_alt', 20 );
 
+
+/**
+ * Shop and blog pages after the first (?kf_page=2, 3, ...) are thin listing pages. They are not indexed (noindex,
+ * follow), so Google follows their links to the products and posts without spending crawl budget on the listings.
+ * Each of them points at itself as its canonical address.
+ *
+ * @return string|null Address of the listing, or null when this is not a paginated listing.
+ */
+function kim_flower_paged_listing_base() {
+	if ( kf_current_page() < 2 ) {
+		return null;
+	}
+	if ( is_front_page() ) {
+		return kf_shop_url();
+	}
+	if ( is_home() ) {
+		return kf_blog_url();
+	}
+	return null;
+}
+
+/**
+ * @param array $robots Robots directives WordPress would print.
+ * @return array
+ */
+function kim_flower_paged_robots( $robots ) {
+	if ( null === kim_flower_paged_listing_base() ) {
+		return $robots;
+	}
+	unset( $robots['index'] );
+	$robots['noindex'] = true;
+	$robots['follow']  = true;
+	return $robots;
+}
+add_filter( 'wp_robots', 'kim_flower_paged_robots' );
+
+// On paginated listings the canonical points at the listing page itself, not at the first page.
+remove_action( 'wp_head', 'rel_canonical' );
+
+function kim_flower_canonical() {
+	$base = kim_flower_paged_listing_base();
+	if ( null === $base ) {
+		rel_canonical();
+		return;
+	}
+	echo '<link rel="canonical" href="' . esc_url( add_query_arg( 'kf_page', kf_current_page(), $base ) ) . '">' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+}
+add_action( 'wp_head', 'kim_flower_canonical' );

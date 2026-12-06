@@ -25,6 +25,9 @@ function kim_flower_customizer_fields() {
 			'kf_phone'             => __( 'Call button phone number (for example 0901 234 567)', 'kim-flower' ),
 			'kf_fb_app_id'         => __( 'Facebook App ID (optional, from developers.facebook.com)', 'kim-flower' ),
 		),
+		'kim_flower_analytics' => array(
+			'kf_ga_id' => __( 'Google Analytics measurement ID (G-XXXXXXX). Empty = no tracking.', 'kim-flower' ),
+		),
 		'kim_flower_labels'  => array(
 			'kf_label_shop_tab'    => __( 'Shop tab', 'kim-flower' ),
 			'kf_label_blog_tab'    => __( 'Blog tab', 'kim-flower' ),
@@ -64,6 +67,13 @@ function kim_flower_customize_register( $wp_customize ) {
 		array(
 			'title'    => __( 'Shop profile', 'kim-flower' ),
 			'priority' => 30,
+		)
+	);
+	$wp_customize->add_section(
+		'kim_flower_analytics',
+		array(
+			'title'    => __( 'Analytics', 'kim-flower' ),
+			'priority' => 32,
 		)
 	);
 	$wp_customize->add_section(

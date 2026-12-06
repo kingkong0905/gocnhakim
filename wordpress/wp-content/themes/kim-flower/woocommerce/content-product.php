@@ -13,5 +13,5 @@ if ( empty( $product ) || ! $product->is_visible() ) {
 }
 ?>
 <li <?php wc_product_class( '', $product ); ?>>
-	<?php kf_product_card( $product ); ?>
+	<?php kf_product_card( $product, false, 'lazy', 'post_products' ); ?>
 </li>

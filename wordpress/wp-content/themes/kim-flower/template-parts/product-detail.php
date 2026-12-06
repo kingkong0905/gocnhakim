@@ -46,20 +46,20 @@ $avatar = get_theme_mod( 'kf_avatar' );
 			<?php endif; ?>
 
 			<div class="mt-auto pt-6">
-				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
+				<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank"<?php echo kf_track_attrs( 'cta_click', 'buy', $id, $name, 'product_page' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
 					<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 					<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 				</a>
 				<?php $call = kf_phone_link(); ?>
 				<?php if ( $call ) : ?>
-					<a href="<?php echo esc_url( $call ); ?>" class="<?php echo esc_attr( KF_BTN_SECONDARY . ' kf-cta mt-2 w-full' ); ?>">
+					<a href="<?php echo esc_url( $call ); ?>"<?php echo kf_track_attrs( 'cta_click', 'call', $id, $name, 'product_page' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_SECONDARY . ' kf-cta mt-2 w-full' ); ?>">
 						<?php echo kf_icon( 'phone' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 						<?php echo esc_html( kf_text( 'kf_label_call' ) ); ?>
 					</a>
 				<?php endif; ?>
 				<?php $zalo = kf_zalo_link(); ?>
 				<?php if ( $zalo ) : ?>
-					<a href="<?php echo esc_url( $zalo ); ?>" target="_blank" rel="noopener noreferrer" class="<?php echo esc_attr( KF_BTN_SECONDARY . ' mt-2 w-full' ); ?>">
+					<a href="<?php echo esc_url( $zalo ); ?>" target="_blank" rel="noopener noreferrer"<?php echo kf_track_attrs( 'cta_click', 'zalo', $id, $name, 'product_page' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_SECONDARY . ' mt-2 w-full' ); ?>">
 						<?php echo kf_icon( 'message-circle' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 						<?php echo esc_html( kf_text( 'kf_label_zalo' ) ); ?>
 					</a>
@@ -98,7 +98,7 @@ $avatar = get_theme_mod( 'kf_avatar' );
 				while ( $kf_product_posts->have_posts() ) :
 					$kf_product_posts->the_post();
 					?>
-					<a class="group block min-w-0" href="<?php the_permalink(); ?>">
+					<a class="group block min-w-0" href="<?php the_permalink(); ?>"<?php echo kf_track_post_attrs( get_the_ID(), get_the_title(), 'product_posts' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>>
 						<div class="aspect-[4/3] overflow-hidden bg-muted">
 							<?php if ( has_post_thumbnail() ) : ?>
 								<?php the_post_thumbnail( 'medium_large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105', 'sizes' => '(min-width: 640px) 33vw, 100vw', 'alt' => kim_flower_thumb_alt( get_post_thumbnail_id() ) ) ); ?>
@@ -126,7 +126,7 @@ $avatar = get_theme_mod( 'kf_avatar' );
 					$others->the_post();
 					$other = wc_get_product( get_the_ID() );
 					if ( $other ) {
-						kf_product_card( $other, true );
+						kf_product_card( $other, true, 'lazy', 'related_products' );
 					}
 				endwhile;
 				wp_reset_postdata();

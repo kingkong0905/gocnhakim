@@ -23,7 +23,7 @@ $kf_posts = new WP_Query(
 		while ( $kf_posts->have_posts() ) :
 			$kf_posts->the_post();
 			?>
-			<a class="group block min-w-0" href="<?php the_permalink(); ?>">
+			<a class="group block min-w-0" href="<?php the_permalink(); ?>"<?php echo kf_track_post_attrs( get_the_ID(), get_the_title(), 'blog_list' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>>
 				<div class="aspect-[4/3] overflow-hidden bg-muted">
 					<?php if ( has_post_thumbnail() ) : ?>
 						<?php the_post_thumbnail( 'large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105', 'sizes' => '(min-width: 640px) 33vw, 100vw', 'alt' => kim_flower_thumb_alt( get_post_thumbnail_id() ), 'loading' => $kf_posts->current_post < 3 && 1 === $kf_paged ? 'eager' : 'lazy' ) ); ?>

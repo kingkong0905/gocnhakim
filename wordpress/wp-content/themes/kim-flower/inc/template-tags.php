@@ -27,6 +27,7 @@ function kf_text_defaults() {
 		'kf_tagline_secondary' => 'Chọn bó hoa · Đặt qua tin nhắn',
 		'kf_followers'         => '',
 		'kf_phone'             => '',
+		'kf_ga_id'             => '',
 		'kf_fb_app_id'         => '',
 		'kf_label_shop_tab'    => 'Cửa hàng',
 		'kf_label_blog_tab'    => 'Blog',
@@ -265,14 +266,14 @@ function kf_subtitle( $product ) {
  * @param WC_Product $product Product.
  * @param bool       $compact Show only the photo and name.
  */
-function kf_product_card( $product, $compact = false, $loading = 'lazy' ) {
+function kf_product_card( $product, $compact = false, $loading = 'lazy', $list = 'shop' ) {
 	$id    = $product->get_id();
 	$name  = $product->get_name();
 	$price = kf_price_html( $product );
 	$subtitle = kf_subtitle( $product );
 	?>
 	<article class="flex min-w-0 flex-col">
-		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( kf_card_url( $product ) ); ?>">
+		<a class="group block aspect-square w-full overflow-hidden bg-muted" href="<?php echo esc_url( kf_card_url( $product ) ); ?>"<?php echo kf_track_attrs( 'select_item', 'view_product', $id, $name, $list ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>>
 			<?php kf_product_image( $id, 'medium_large', $name, 'size-full object-cover transition-transform duration-500 group-hover:scale-105', '(min-width: 640px) 33vw, 50vw', $loading ); ?>
 		</a>
 		<div class="flex flex-1 flex-col p-2">
@@ -285,7 +286,7 @@ function kf_product_card( $product, $compact = false, $loading = 'lazy' ) {
 					<p class="text-sm font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
 				<?php endif; ?>
 				<div class="mt-auto pt-2">
-					<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
+					<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank"<?php echo kf_track_attrs( 'cta_click', 'buy', $id, $name, $list ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
 						<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 						<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 					</a>

@@ -57,11 +57,11 @@ while ( have_posts() ) :
 						<?php kf_product_image( $product->get_id(), 'medium', $product->get_name(), 'size-full object-cover', '112px' ); ?>
 					</div>
 					<div class="flex min-w-0 flex-1 flex-col">
-						<a class="font-display text-xl leading-snug transition-colors hover:text-primary" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"><?php echo esc_html( $product->get_name() ); ?></a>
+						<a class="font-display text-xl leading-snug transition-colors hover:text-primary" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"<?php echo kf_track_attrs( 'select_item', 'view_product', $product->get_id(), $product->get_name(), 'post_page' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>><?php echo esc_html( $product->get_name() ); ?></a>
 						<p class="mt-1 text-sm font-semibold"><?php echo kf_price_html( $product ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
 						<div class="mt-auto flex flex-wrap gap-2 pt-3">
-							<a class="<?php echo esc_attr( KF_BTN_SECONDARY . ' h-9 px-4' ); ?>" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"><?php echo esc_html( kf_text( 'kf_label_view' ) ); ?></a>
-							<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $product->get_name() ); ?>" href="<?php echo esc_url( kf_order_url( $product->get_id() ) ); ?>" rel="noopener noreferrer" target="_blank" class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta h-9 px-4' ); ?>">
+							<a class="<?php echo esc_attr( KF_BTN_SECONDARY . ' h-9 px-4' ); ?>" href="<?php echo esc_url( get_permalink( $product->get_id() ) ); ?>"<?php echo kf_track_attrs( 'cta_click', 'view_product', $product->get_id(), $product->get_name(), 'post_page' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>><?php echo esc_html( kf_text( 'kf_label_view' ) ); ?></a>
+							<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $product->get_name() ); ?>" href="<?php echo esc_url( kf_order_url( $product->get_id() ) ); ?>" rel="noopener noreferrer" target="_blank"<?php echo kf_track_attrs( 'cta_click', 'buy', $product->get_id(), $product->get_name(), 'post_page' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta h-9 px-4' ); ?>">
 								<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 								<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 							</a>
@@ -91,7 +91,7 @@ if ( $related->have_posts() ) :
 			while ( $related->have_posts() ) :
 				$related->the_post();
 				?>
-				<a class="group block min-w-0" href="<?php the_permalink(); ?>">
+				<a class="group block min-w-0" href="<?php the_permalink(); ?>"<?php echo kf_track_post_attrs( get_the_ID(), get_the_title(), 'post_related' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>>
 					<div class="aspect-[4/3] overflow-hidden bg-muted">
 						<?php if ( has_post_thumbnail() ) : ?>
 							<?php the_post_thumbnail( 'large', array( 'class' => 'size-full object-cover transition-transform duration-500 group-hover:scale-105' ) ); ?>

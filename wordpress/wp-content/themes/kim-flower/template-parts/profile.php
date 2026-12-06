@@ -24,7 +24,7 @@ $count  = class_exists( 'WooCommerce' ) ? (int) wp_count_posts( 'product' )->pub
 			<a class="inline-flex items-center justify-center rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80" href="<?php echo esc_url( kf_profile_url() ); ?>" rel="noopener noreferrer" target="_blank"><?php echo esc_html( kf_text( 'kf_label_message' ) ); ?></a>
 			<?php $call = kf_phone_link(); ?>
 			<?php if ( $call ) : ?>
-				<a class="kf-cta inline-flex items-center justify-center gap-2 rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80" href="<?php echo esc_url( $call ); ?>"><?php echo kf_icon( 'phone', 'size-4' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?><?php echo esc_html( kf_text( 'kf_label_call' ) ); ?></a>
+				<a class="kf-cta inline-flex items-center justify-center gap-2 rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-secondary-foreground transition-colors hover:bg-secondary/80" href="<?php echo esc_url( $call ); ?>"<?php echo kf_track_attrs( 'cta_click', 'call', 0, '', 'profile' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>><?php echo kf_icon( 'phone', 'size-4' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?><?php echo esc_html( kf_text( 'kf_label_call' ) ); ?></a>
 			<?php endif; ?>
 		</div>
 		<ul class="mt-4 flex gap-6 text-sm">

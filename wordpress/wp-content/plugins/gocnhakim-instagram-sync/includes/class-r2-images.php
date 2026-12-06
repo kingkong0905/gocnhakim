@@ -108,16 +108,10 @@ class GOCNHAKIM_IG_R2 {
 			$dir    = dirname( $relative );
 			$dir    = '.' === $dir ? '' : $dir . '/';
 
-			$webp = self::to_webp( $path );
-			if ( null !== $webp ) {
-				$contents = $webp;
-				$ext      = 'webp';
-				$mime     = 'image/webp';
-			} else {
-				$ext  = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
-				$type = wp_check_filetype( $relative );
-				$mime = $type['type'] ? $type['type'] : 'application/octet-stream';
-			}
+			// The original extension is kept (jpg stays jpg, png stays png).
+			$ext  = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
+			$type = wp_check_filetype( $relative );
+			$mime = $type['type'] ? $type['type'] : 'application/octet-stream';
 
 			$target = $dir . $base . $suffix . '.' . $ext;
 			$result = self::put_object( $settings, 'uploads/' . $target, $contents, $mime );
@@ -187,41 +181,6 @@ class GOCNHAKIM_IG_R2 {
 
 		$slug = sanitize_title( $title );
 		return ( '' !== $slug ? $slug : 'bo-hoa' ) . '-' . (int) $attachment_id;
-	}
-
-	/**
-	 * The photo as WebP (quality 82). Null when it cannot be converted, so the original is uploaded.
-	 *
-	 * @param string $path Local file.
-	 * @return string|null File bytes.
-	 */
-	private static function to_webp( $path ) {
-		if ( ! function_exists( 'imagewebp' ) ) {
-			return null;
-		}
-
-		$ext = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
-		$im  = null;
-		if ( 'jpg' === $ext || 'jpeg' === $ext ) {
-			$im = @imagecreatefromjpeg( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a broken file is handled below.
-		} elseif ( 'png' === $ext ) {
-			$im = @imagecreatefrompng( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
-			if ( $im ) {
-				imagepalettetotruecolor( $im );
-				imagealphablending( $im, true );
-				imagesavealpha( $im, true );
-			}
-		} elseif ( 'gif' === $ext ) {
-			$im = @imagecreatefromgif( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- as above.
-		}
-		if ( ! $im ) {
-			return null;
-		}
-
-		ob_start();
-		imagewebp( $im, null, 82 );
-		$bytes = ob_get_clean();
-		return is_string( $bytes ) && '' !== $bytes ? $bytes : null;
 	}
 
 	/**

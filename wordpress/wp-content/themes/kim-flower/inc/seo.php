@@ -164,6 +164,7 @@ function kim_flower_seo_post_head( $id ) {
 	if ( '' !== $image ) {
 		$tags[] = '<meta property="og:image" content="' . esc_url( $image ) . '">';
 		$tags[] = '<meta property="og:image:alt" content="' . esc_attr( $alt ) . '">';
+		$tags = array_merge( $tags, kim_flower_image_size_tags( $image_id ) );
 	}
 	$tags[] = '<meta name="twitter:card" content="' . ( '' !== $image ? 'summary_large_image' : 'summary' ) . '">';
 	$tags[] = '<meta name="twitter:title" content="' . esc_attr( $title ) . '">';
@@ -294,6 +295,7 @@ function kim_flower_seo_product_head( $id ) {
 	if ( '' !== $image ) {
 		$tags[] = '<meta property="og:image" content="' . esc_url( $image ) . '">';
 		$tags[] = '<meta property="og:image:alt" content="' . esc_attr( $alt ) . '">';
+		$tags = array_merge( $tags, kim_flower_image_size_tags( $image_ids[0] ) );
 	}
 	$tags[] = '<meta name="twitter:card" content="' . ( '' !== $image ? 'summary_large_image' : 'summary' ) . '">';
 	$tags[] = '<meta name="twitter:title" content="' . esc_attr( $title ) . '">';
@@ -450,3 +452,87 @@ function kim_flower_save_post_seo( $post_id ) {
 }
 add_action( 'save_post_post', 'kim_flower_save_post_seo' );
 add_action( 'save_post_product', 'kim_flower_save_post_seo' );
+
+/**
+ * Width and height of the large size, for og:image:width and og:image:height (link previews use them).
+ *
+ * @param int $attachment_id Attachment ID, or 0.
+ * @return string[]
+ */
+function kim_flower_image_size_tags( $attachment_id ) {
+	$size = $attachment_id ? wp_get_attachment_image_src( (int) $attachment_id, 'large' ) : false;
+	if ( ! $size ) {
+		return array();
+	}
+	return array(
+		'<meta property="og:image:width" content="' . (int) $size[1] . '">',
+		'<meta property="og:image:height" content="' . (int) $size[2] . '">',
+	);
+}
+
+/**
+ * Alt text for a featured image: the alt text in the media library, or the title of the post the image belongs to.
+ *
+ * @param int $thumbnail_id Attachment ID of the featured image.
+ * @return string
+ */
+function kim_flower_thumb_alt( $thumbnail_id ) {
+	$alt = $thumbnail_id ? (string) get_post_meta( (int) $thumbnail_id, '_wp_attachment_image_alt', true ) : '';
+	return '' !== $alt ? $alt : get_the_title();
+}
+
+/**
+ * Every image WordPress outputs for an attachment gets alt text when the media library has none: the title of the
+ * post the image is attached to. Decorative images that set their own alt text are not changed.
+ *
+ * @param array   $attr       Attributes of the image tag.
+ * @param WP_Post $attachment Attachment.
+ * @return array
+ */
+function kim_flower_image_attr_alt( $attr, $attachment ) {
+	if ( ! empty( $attr['alt'] ) || ! $attachment instanceof WP_Post || 0 === (int) $attachment->post_parent ) {
+		return $attr;
+	}
+	$attr['alt'] = get_the_title( (int) $attachment->post_parent );
+	return $attr;
+}
+add_filter( 'wp_get_attachment_image_attributes', 'kim_flower_image_attr_alt', 10, 2 );
+
+/**
+ * Images in a blog post's text that have no alt text (the editor left it empty) get the post's title.
+ * An image with its own alt text is not changed.
+ *
+ * @param string $content Post content.
+ * @return string
+ */
+function kim_flower_content_image_alt( $content ) {
+	if ( false === strpos( (string) $content, '<img' ) || ! in_the_loop() ) {
+		return $content;
+	}
+	return preg_replace_callback(
+		'/<img\b[^>]*>/i',
+		static function ( $match ) {
+			$tag = $match[0];
+			if ( preg_match( '/\salt="[^"]+"/i', $tag ) ) {
+				return $tag;
+			}
+
+			$alt = '';
+			if ( preg_match( '/wp-image-(\d+)/', $tag, $id ) ) {
+				$alt = (string) get_post_meta( (int) $id[1], '_wp_attachment_image_alt', true );
+			}
+			if ( '' === $alt ) {
+				$alt = get_the_title();
+			}
+			$alt = ' alt="' . esc_attr( $alt ) . '"';
+
+			if ( preg_match( '/\salt=""/i', $tag ) ) {
+				return preg_replace( '/\salt=""/i', $alt, $tag, 1 );
+			}
+			return preg_replace( '/<img\b/i', '<img' . $alt, $tag, 1 );
+		},
+		(string) $content
+	);
+}
+add_filter( 'the_content', 'kim_flower_content_image_alt', 20 );
+

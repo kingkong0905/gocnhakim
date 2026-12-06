@@ -48,6 +48,26 @@
 			if (data.kfEvent === 'cta_click' && data.kfCta) {
 				main.cta_type = data.kfCta;
 			}
+
+			// A tel: link (Gọi) opens the phone app at once, which can stop the analytics request before it is sent.
+			// The link is followed when the event has been sent, or after half a second at most.
+			var href = el.getAttribute('href') || '';
+			if (href.indexOf('tel:') === 0) {
+				event.preventDefault();
+				var followed = false;
+				var follow = function () {
+					if (!followed) {
+						followed = true;
+						window.location.href = href;
+					}
+				};
+				main.event_callback = follow;
+				main.event_timeout = 500;
+				window.gtag('event', data.kfEvent, main);
+				setTimeout(follow, 600);
+				return;
+			}
+
 			window.gtag('event', data.kfEvent, main);
 
 			// A photo that is also a call to action (view_product, view_post) sends a cta_click as well.

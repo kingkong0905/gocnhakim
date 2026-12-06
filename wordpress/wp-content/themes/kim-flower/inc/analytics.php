@@ -29,8 +29,14 @@ function kim_flower_analytics_head() {
 	if ( '' === $id ) {
 		return;
 	}
+	$js = esc_js( $id );
 	echo '<script async src="https://www.googletagmanager.com/gtag/js?id=' . esc_attr( $id ) . '"></script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
-	echo "<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','" . esc_js( $id ) . "');</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_js above.
+	echo "<script>\n"
+		. "  window.dataLayer = window.dataLayer || [];\n"
+		. "  function gtag(){dataLayer.push(arguments);}\n"
+		. "  gtag('js', new Date());\n"
+		. "  gtag('config', '" . $js . "');\n"
+		. "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- esc_js above.
 }
 add_action( 'wp_head', 'kim_flower_analytics_head', 2 );
 

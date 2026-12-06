@@ -16,11 +16,12 @@ COPY --chown=www-data:www-data wp-content/ /usr/src/gocnhakim/wp-content/
 
 # Files for the site root, such as Google's HTML verification file. The entrypoint copies them to /var/www/html.
 COPY --chown=www-data:www-data googleaa99c686573c7e04.html /usr/src/gocnhakim/site/googleaa99c686573c7e04.html
+COPY --chown=www-data:www-data tiktok45JGukGvmLlm0uncIQheFAKG1BSl3usj.txt /usr/src/gocnhakim/site/tiktok45JGukGvmLlm0uncIQheFAKG1BSl3usj.txt
 
 ADD https://downloads.wordpress.org/plugin/woocommerce.${WOOCOMMERCE_VERSION}.zip /tmp/woocommerce.zip
 RUN echo "${WOOCOMMERCE_SHA256}  /tmp/woocommerce.zip" | sha256sum -c - \
- && php -r '$z = new ZipArchive(); if ($z->open("/tmp/woocommerce.zip") !== true) { exit(1); } $z->extractTo("/usr/src/gocnhakim/wp-content/plugins"); $z->close();' \
- && rm /tmp/woocommerce.zip
+    && php -r '$z = new ZipArchive(); if ($z->open("/tmp/woocommerce.zip") !== true) { exit(1); } $z->extractTo("/usr/src/gocnhakim/wp-content/plugins"); $z->close();' \
+    && rm /tmp/woocommerce.zip
 
 # The code goes outside /var/www/html. The official image declares that path as a volume, and Docker
 # keeps the first copy of a volume. gocnhakim-entrypoint.sh copies the code into place on each start.

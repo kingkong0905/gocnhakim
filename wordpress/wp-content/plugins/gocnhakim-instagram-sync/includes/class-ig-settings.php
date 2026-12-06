@@ -25,6 +25,8 @@ class GOCNHAKIM_IG_Settings {
 			'apify_token'     => '',
 			'apify_username'  => '',
 			'apify_limit'     => 50,        // Posts per run. Apify bills each returned post.
+			'threads_username' => '',       // Threads account read with Apify, using the same token. Empty = Threads off.
+			'threads_limit'    => 20,       // Threads posts per run.
 			'access_token'    => '',        // Official API only.
 			'token_issued_at' => 0,         // Official API only.
 			'ig_username'     => '',

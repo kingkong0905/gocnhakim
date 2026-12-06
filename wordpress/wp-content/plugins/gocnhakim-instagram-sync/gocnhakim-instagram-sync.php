@@ -21,6 +21,7 @@ require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-parser.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-settings.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-api.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-apify.php';
+require_once GOCNHAKIM_IG_DIR . 'includes/class-threads-apify.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-r2-images.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-gemini.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-sync.php';

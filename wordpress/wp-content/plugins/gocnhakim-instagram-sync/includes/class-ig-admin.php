@@ -47,7 +47,7 @@ class GOCNHAKIM_IG_Admin {
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e( 'Instagram Sync', 'gocnhakim-instagram-sync' ); ?></h1>
-			<p><?php esc_html_e( 'Each Instagram post becomes a product. The product name comes from the first line of the caption, and the price from the caption too. Put the price in the caption as "Giá 350k", "Giá: 350.000đ" or "$12.50". Posts without a price are imported too, and show a contact label instead of a price.', 'gocnhakim-instagram-sync' ); ?></p>
+			<p><?php esc_html_e( 'Each Instagram post, and each Threads post with a photo, becomes a product. The product name comes from the first line of the caption, and the price from the caption too. Put the price in the caption as "Giá 350k", "Giá: 350.000đ" or "$12.50". Posts without a price are imported too, and show a contact label instead of a price.', 'gocnhakim-instagram-sync' ); ?></p>
 
 			<table class="widefat striped" style="max-width: 820px; margin-bottom: 24px;">
 				<tbody>
@@ -73,6 +73,18 @@ class GOCNHAKIM_IG_Admin {
 								echo esc_html( '@' . $settings['apify_username'] );
 							} else {
 								esc_html_e( 'Saved. Use Test connection to check it.', 'gocnhakim-instagram-sync' );
+							}
+							?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Threads', 'gocnhakim-instagram-sync' ); ?></th>
+						<td>
+							<?php
+							if ( '' !== $settings['threads_username'] ) {
+								echo esc_html( '@' . $settings['threads_username'] );
+							} else {
+								esc_html_e( 'Off. Enter a username below to read Threads.', 'gocnhakim-instagram-sync' );
 							}
 							?>
 						</td>
@@ -155,6 +167,20 @@ class GOCNHAKIM_IG_Admin {
 							</td>
 						</tr>
 						<tr>
+							<th scope="row"><label for="threads_username"><?php esc_html_e( 'Threads username to read', 'gocnhakim-instagram-sync' ); ?></label></th>
+							<td>
+								<input type="text" id="threads_username" name="threads_username" class="regular-text" value="<?php echo esc_attr( $settings['threads_username'] ); ?>" placeholder="nasa">
+								<p class="description"><?php esc_html_e( 'Read with the same Apify token. Enter the username, @username or a threads.net profile link. The account must be public. Leave empty to skip Threads.', 'gocnhakim-instagram-sync' ); ?></p>
+							</td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="threads_limit"><?php esc_html_e( 'Threads posts per sync', 'gocnhakim-instagram-sync' ); ?></label></th>
+							<td>
+								<input type="number" id="threads_limit" name="threads_limit" min="1" max="200" step="1" value="<?php echo esc_attr( (string) $settings['threads_limit'] ); ?>">
+								<p class="description"><?php esc_html_e( 'Apify bills each Threads post it returns. Text-only posts are not imported, because a product needs a photo.', 'gocnhakim-instagram-sync' ); ?></p>
+							</td>
+						</tr>
+						<tr>
 							<th scope="row" colspan="2" style="padding-top: 24px;"><strong><?php esc_html_e( 'Official Instagram API only', 'gocnhakim-instagram-sync' ); ?></strong></th>
 						</tr>
 						<tr>
@@ -233,6 +259,14 @@ class GOCNHAKIM_IG_Admin {
 		$settings['apify_username'] = ltrim( preg_replace( '/\s+/', '', self::post_text( 'apify_username' ) ), '@' );
 		$limit                      = isset( $_POST['apify_limit'] ) ? (int) $_POST['apify_limit'] : 50; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
 		$settings['apify_limit']    = max( 1, min( GOCNHAKIM_IG_Apify::MAX_LIMIT, $limit ) );
+		$threads_raw      = self::post_text( 'threads_username' );
+		$threads_username = GOCNHAKIM_THREADS_Apify::parse_username( $threads_raw );
+		if ( '' === $threads_username && '' !== trim( $threads_raw ) ) {
+			self::back( 'error', __( 'The Threads username is not valid. Enter a username such as @nasa, or a threads.net profile link. Nothing was saved.', 'gocnhakim-instagram-sync' ) );
+		}
+		$settings['threads_username'] = $threads_username;
+		$threads_limit                = isset( $_POST['threads_limit'] ) ? (int) $_POST['threads_limit'] : 20; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in guard().
+		$settings['threads_limit']    = max( 1, min( GOCNHAKIM_THREADS_Apify::MAX_LIMIT, $threads_limit ) );
 
 		$token  = self::post_text( 'access_token' );
 		$secret = self::post_text( 'app_secret' );
@@ -275,11 +309,19 @@ class GOCNHAKIM_IG_Admin {
 			if ( is_wp_error( $account ) ) {
 				self::back( 'error', $account->get_error_message() );
 			}
-			if ( '' === $settings['apify_username'] ) {
-				self::back( 'error', __( 'Enter the Instagram username to read, then save.', 'gocnhakim-instagram-sync' ) );
+			if ( '' === $settings['apify_username'] && '' === $settings['threads_username'] ) {
+				self::back( 'error', __( 'Enter an Instagram username or a Threads username, then save.', 'gocnhakim-instagram-sync' ) );
 			}
-			/* translators: 1: Apify account name, 2: Instagram username */
-			self::back( 'success', sprintf( __( 'Apify token works (account %1$s). Posts will be read from @%2$s.', 'gocnhakim-instagram-sync' ), $account, $settings['apify_username'] ) );
+			$notes = array( sprintf( __( 'Apify token works (account %s).', 'gocnhakim-instagram-sync' ), $account ) );
+			if ( '' !== $settings['apify_username'] ) {
+				/* translators: %s: Instagram username */
+				$notes[] = sprintf( __( 'Instagram posts will be read from @%s.', 'gocnhakim-instagram-sync' ), $settings['apify_username'] );
+			}
+			if ( '' !== $settings['threads_username'] ) {
+				/* translators: %s: Threads username */
+				$notes[] = sprintf( __( 'Threads posts will be read from @%s.', 'gocnhakim-instagram-sync' ), $settings['threads_username'] );
+			}
+			self::back( 'success', implode( ' ', $notes ) );
 		}
 
 		if ( '' === $settings['access_token'] ) {

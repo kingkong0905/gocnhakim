@@ -184,7 +184,7 @@ class GOCNHAKIM_IG_Apify {
 	 * @param array  $input Actor input.
 	 * @return array|WP_Error List of items.
 	 */
-	private static function run_actor( $actor, $token, array $input ) {
+	public static function run_actor( $actor, $token, array $input ) {
 		$response = wp_remote_post(
 			self::API . '/acts/' . $actor . '/run-sync-get-dataset-items',
 			array(

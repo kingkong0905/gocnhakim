@@ -255,7 +255,7 @@ check( 'S2 products still 3', 3 === product_count() );
 echo '--- Scenario 3: price changes, C gets a price, B is deleted on Instagram ---' . PHP_EOL;
 $post_a['caption'] = "Bó hồng đỏ 🌹\nGiá: 400k\n#hoatuoi #hongdo";
 $post_c['caption'] = "Hoa cúc mới về\nGiá 90k";
-// An earlier sync drafted this product for lack of a price. Recreate that state, so the next sync must publish it.
+// An earlier sync drafted this product for lack of a price. Recreate that state. The sync must not publish a draft.
 $legacy = product_for( '1003' );
 $legacy->set_status( 'draft' );
 $legacy->update_meta_data( '_ig_auto_draft', 1 );
@@ -269,9 +269,9 @@ check( 'S3 removed 1 (B)', 1 === $report['removed'] );
 $a = product_for( '1001' );
 check( 'S3 post A price is now 400000', $a && '400000' === $a->get_regular_price() );
 $c = product_for( '1003' );
-check( 'S3 post C is now published', $c && 'publish' === $c->get_status() );
+check( 'S3 post C stays a draft (a sync never publishes a draft)', $c && 'draft' === $c->get_status() );
 check( 'S3 post C price is 90000', $c && '90000' === $c->get_regular_price() );
-check( 'S3 post C auto-draft flag cleared', '0' === (string) $c->get_meta( '_ig_auto_draft' ) );
+check( 'S3 post C legacy flag is left alone', '1' === (string) $c->get_meta( '_ig_auto_draft' ) );
 $b = product_for( '1002' );
 check( 'S3 post B is a draft', $b && 'draft' === $b->get_status() );
 check( 'S3 post B has a removed timestamp', $b && '' !== (string) $b->get_meta( '_ig_removed_at' ) );
@@ -285,11 +285,11 @@ $report = run_sync();
 $a     = product_for( '1001' );
 check( 'S4 the caption price replaces a manual price (400000)', $a && '400000' === $a->get_regular_price() );
 
-echo '--- Scenario 5: B comes back on Instagram, it is published again ---' . PHP_EOL;
+echo '--- Scenario 5: B comes back on Instagram, it stays a draft (the sync does not publish drafts) ---' . PHP_EOL;
 $GLOBALS['ig']['pages'] = single_page( array( $post_a, $post_b, $post_c ) );
 $report = run_sync();
 $b      = product_for( '1002' );
-check( 'S5 post B is published again', $b && 'publish' === $b->get_status() );
+check( 'S5 post B stays a draft when it comes back', $b && 'draft' === $b->get_status() );
 check( 'S5 post B removed timestamp cleared', $b && '' === (string) $b->get_meta( '_ig_removed_at' ) );
 
 echo '--- Scenario 6: token is 31 days old, so it is refreshed ---' . PHP_EOL;

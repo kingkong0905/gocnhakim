@@ -4,13 +4,17 @@
  *
  * Rules:
  *  - Each product stores its Instagram post ID (_ig_media_id). A re-sync updates that product and never duplicates it.
- *  - Products whose caption has no price are created as drafts. They go live when a price appears.
+ *  - Every new product is published, with or without a price. A product without a price shows the contact label.
  *  - A price that the shop owner typed in is kept, unless the caption's price changes.
  *  - Products the owner moved to the trash are not recreated.
  *  - When a post disappears, its product becomes a draft (setting: on_removed). This happens only after a
  *    complete read of the account, so a failed or partial read never drafts products by mistake.
+ *  - A product that is a draft stays a draft. A sync never publishes an existing product; the shop owner decides
+ *    when it goes live. This also holds when the post comes back after it was removed.
  *
- * Posts come from Apify (default) or from the official Instagram API. Both produce the same post shape.
+ * Instagram posts come from Apify (default) or from the official Instagram API. Both produce the same post shape.
+ * Threads posts come from Apify (socialscrapers/threads-scraper). Their IDs are stored with a "threads:" prefix, so the
+ * two sources never share a product. Both sources can run in the same sync.
  *
  * @package gocnhakim_instagram_sync
  */
@@ -38,6 +42,12 @@ class GOCNHAKIM_IG_Sync {
 
 	/** @var bool True once Gemini's daily quota is used up during this run. */
 	private $gemini_stopped = false;
+
+	/** @var string[] Messages for the sources that could not be read in this run. */
+	private $source_failures = array();
+
+	/** @var int Number of sources (Instagram, Threads) read successfully in this run. */
+	private $sources_ok = 0;
 
 	/**
 	 * Entry point for WP-Cron.
@@ -78,8 +88,10 @@ class GOCNHAKIM_IG_Sync {
 	 * @return array The report, also saved as the last report.
 	 */
 	public function run( $trigger = 'manual' ) {
-		$this->gemini_stopped = false;
-		$this->report         = array(
+		$this->gemini_stopped  = false;
+		$this->source_failures = array();
+		$this->sources_ok      = 0;
+		$this->report          = array(
 			'trigger' => $trigger,
 			'started' => time(),
 			'status'  => 'ok',
@@ -117,13 +129,51 @@ class GOCNHAKIM_IG_Sync {
 	private function sync() {
 		$this->settings = GOCNHAKIM_IG_Settings::get();
 
-		if ( 'apify' === $this->settings['provider'] ) {
-			$this->sync_from_apify();
+		$has_instagram = $this->instagram_set_up();
+		$has_threads   = '' !== $this->settings['threads_username'];
+		if ( ! $has_instagram && ! $has_threads ) {
+			$this->set_error( __( 'Add an Instagram account or a Threads username under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
 			return;
 		}
 
+		// Instagram and Threads are read in the same run. A failure in one does not stop the other.
+		if ( $has_instagram ) {
+			if ( 'apify' === $this->settings['provider'] ) {
+				$this->sync_from_apify();
+			} else {
+				$this->sync_from_instagram_api();
+			}
+		}
+		if ( $has_threads ) {
+			$this->sync_from_threads();
+		}
+
+		if ( 0 === $this->sources_ok ) {
+			$this->set_error( implode( ' ', $this->source_failures ) );
+		} else {
+			// One source worked, so the other source's failure is a warning in the report.
+			$this->report['errors'] = array_merge( $this->report['errors'], $this->source_failures );
+		}
+	}
+
+	/**
+	 * @return bool True when the Instagram account is set up for the chosen provider.
+	 */
+	private function instagram_set_up() {
+		if ( 'apify' === $this->settings['provider'] ) {
+			return '' !== $this->settings['apify_username'];
+		}
+		return '' !== $this->settings['access_token'];
+	}
+
+	/**
+	 * Official Instagram API: reads every page of the account's posts.
+	 *
+	 * @return void
+	 */
+	private function sync_from_instagram_api() {
 		if ( '' === $this->settings['access_token'] ) {
-			$this->set_error( __( 'No Instagram access token is saved yet. Add one under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
+			$this->source_failed( 'instagram', __( 'No Instagram access token is saved yet. Add one under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
 			return;
 		}
 
@@ -148,30 +198,67 @@ class GOCNHAKIM_IG_Sync {
 			$after = $result['next'];
 		}
 
-		$this->process_items( $items, $complete );
+		$this->process_items( $items, $complete && count( $items ) > 0, 'instagram' );
+		$this->sources_ok++;
+	}
+
+	/**
+	 * Threads, read through Apify with the same token. Posts are stored with a "threads:" prefix on their ID, so they
+	 * never match an Instagram post. Removals are skipped after an empty list or a full one, as for Instagram.
+	 *
+	 * @return void
+	 */
+	private function sync_from_threads() {
+		if ( '' === $this->settings['apify_token'] ) {
+			$this->source_failed( 'threads', __( 'Add the Apify token under WooCommerce > Instagram Sync to read Threads.', 'gocnhakim-instagram-sync' ) );
+			return;
+		}
+
+		$limit  = (int) $this->settings['threads_limit'];
+		$result = GOCNHAKIM_THREADS_Apify::fetch_posts( $this->settings['apify_token'], $this->settings['threads_username'], $limit );
+		if ( is_wp_error( $result ) ) {
+			$this->source_failed( 'threads', $result->get_error_message() );
+			return;
+		}
+
+		$complete = $result['read'] > 0 && $result['read'] < $limit;
+		$this->process_items( $result['posts'], $complete, 'threads' );
+		$this->sources_ok++;
+	}
+
+	/**
+	 * Records that one source could not be read. The message starts with the source's name.
+	 *
+	 * @param string $source  instagram or threads.
+	 * @param string $message Error text.
+	 * @return void
+	 */
+	private function source_failed( $source, $message ) {
+		$this->source_failures[] = ( 'threads' === $source ? 'Threads: ' : 'Instagram: ' ) . $message;
 	}
 
 	/**
 	 * Apify returns the newest posts in one call. A full list (as many posts as the limit) may be only part of
-	 * the account, so removals are skipped in that case.
+	 * the account, so removals are skipped in that case. So are removals after an empty list.
 	 *
 	 * @return void
 	 */
 	private function sync_from_apify() {
 		if ( '' === $this->settings['apify_token'] || '' === $this->settings['apify_username'] ) {
-			$this->set_error( __( 'Add the Apify token and the Instagram username under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
+			$this->source_failed( 'instagram', __( 'Add the Apify token and the Instagram username under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
 			return;
 		}
 
 		$limit = (int) $this->settings['apify_limit'];
 		$posts = GOCNHAKIM_IG_Apify::fetch_posts( $this->settings['apify_token'], $this->settings['apify_username'], $limit );
 		if ( is_wp_error( $posts ) ) {
-			$this->set_error( $posts->get_error_message() );
+			$this->source_failed( 'instagram', $posts->get_error_message() );
 			return;
 		}
 
-		$complete = count( $posts ) < $limit;
-		$this->process_items( $posts, $complete );
+		$complete = count( $posts ) > 0 && count( $posts ) < $limit;
+		$this->process_items( $posts, $complete, 'instagram' );
+		$this->sources_ok++;
 		$this->sync_avatar();
 	}
 
@@ -267,38 +354,66 @@ class GOCNHAKIM_IG_Sync {
 	 *
 	 * @param array $items    Posts in the Graph-style shape.
 	 * @param bool  $complete True when the list covers the whole account.
+	 * @param string $source  instagram or threads. Each source's products are kept apart.
 	 * @return void
 	 */
-	private function process_items( array $items, $complete ) {
+	private function process_items( array $items, $complete, $source = 'instagram' ) {
+		$before = array( $this->report['created'], $this->report['updated'], $this->report['images'] );
+
 		$seen = array();
 		foreach ( $items as $item ) {
 			if ( empty( $item['id'] ) ) {
 				continue;
 			}
-			$seen[ (string) $item['id'] ] = true;
+			$item['id']          = self::media_key( $source, $item['id'] );
+			$seen[ $item['id'] ] = true;
 			$this->sync_item( $item );
 		}
 
 		$removed = 0;
 		if ( $complete ) {
-			$removed = $this->handle_removed( $seen );
+			$removed = $this->handle_removed( $seen, $source );
 		}
-		$this->report['removed'] = $removed;
+		$this->report['removed'] += $removed;
 
 		$message = sprintf(
 			/* translators: 1: new products, 2: updated products, 3: removed products, 4: images imported */
 			__( 'Synced: %1$d new, %2$d updated, %3$d removed, %4$d images imported.', 'gocnhakim-instagram-sync' ),
-			$this->report['created'],
-			$this->report['updated'],
+			$this->report['created'] - $before[0],
+			$this->report['updated'] - $before[1],
 			$removed,
-			$this->report['images']
+			$this->report['images'] - $before[2]
 		);
+		$message = ( 'threads' === $source ? 'Threads: ' : 'Instagram: ' ) . $message;
 
 		if ( ! $complete ) {
-			$message .= ' ' . __( 'The account has at least as many posts as the limit, so removals were skipped. Raise the limit to include all posts.', 'gocnhakim-instagram-sync' );
+			$message .= ' ' . ( empty( $items )
+				? __( 'No posts were found, so removals were skipped.', 'gocnhakim-instagram-sync' )
+				: __( 'The account has at least as many posts as the limit, so removals were skipped. Raise the limit to include all posts.', 'gocnhakim-instagram-sync' ) );
 		}
 
-		$this->report['message'] = $message;
+		$this->report['message'] = trim( $this->report['message'] . ' ' . $message );
+	}
+
+	/**
+	 * The key a post is stored under: Instagram IDs as they are, Threads IDs with a "threads:" prefix.
+	 *
+	 * @param string $source instagram or threads.
+	 * @param string $id     The post's own ID.
+	 * @return string
+	 */
+	public static function media_key( $source, $id ) {
+		return 'threads' === $source ? 'threads:' . (string) $id : (string) $id;
+	}
+
+	/**
+	 * Which source a stored post key belongs to.
+	 *
+	 * @param string $media_id Key from media_key().
+	 * @return string instagram or threads.
+	 */
+	public static function source_of( $media_id ) {
+		return 0 === strpos( (string) $media_id, 'threads:' ) ? 'threads' : 'instagram';
 	}
 
 	/**
@@ -339,11 +454,12 @@ class GOCNHAKIM_IG_Sync {
 		$permalink = isset( $item['permalink'] ) ? (string) $item['permalink'] : '';
 		$price     = GOCNHAKIM_IG_Parser::price( $caption );
 		$price_key = null === $price ? '' : $price;
-		$title     = GOCNHAKIM_IG_Parser::title(
-			$caption,
+		$fallback_title = 'threads' === self::source_of( $media_id )
+			/* translators: %s: last characters of the Threads post ID */
+			? sprintf( __( 'Threads post %s', 'gocnhakim-instagram-sync' ), substr( $media_id, -6 ) )
 			/* translators: %s: last characters of the Instagram post ID */
-			sprintf( __( 'Instagram post %s', 'gocnhakim-instagram-sync' ), substr( $media_id, -6 ) )
-		);
+			: sprintf( __( 'Instagram post %s', 'gocnhakim-instagram-sync' ), substr( $media_id, -6 ) );
+		$title          = GOCNHAKIM_IG_Parser::title( $caption, $fallback_title );
 		$hash = md5( $caption );
 
 		$product_id = $this->resolve_product_id( $media_id );
@@ -368,11 +484,8 @@ class GOCNHAKIM_IG_Sync {
 			// Every imported post is published, with or without a price. A product without a price shows the contact label.
 			$product->set_status( 'publish' );
 		} elseif ( $product->get_meta( '_ig_removed_at' ) ) {
-			// The post is back. Restore the status it had before it was removed.
-			$previous = $product->get_meta( '_ig_prev_status' );
-			$product->set_status( $previous ? $previous : 'draft' );
+			// The post is back. The product keeps its current status: a draft stays a draft.
 			$product->delete_meta_data( '_ig_removed_at' );
-			$product->delete_meta_data( '_ig_prev_status' );
 			$changed = true;
 		}
 
@@ -409,14 +522,6 @@ class GOCNHAKIM_IG_Sync {
 			$product->set_regular_price( $price );
 		}
 		$product->update_meta_data( '_ig_parsed_price', $price_key );
-
-		// Products that an earlier sync drafted for lack of a price go live now. The flag is cleared, so a draft the
-		// owner makes later stays a draft.
-		if ( ! $is_new && $product->get_meta( '_ig_auto_draft' ) && 'draft' === $product->get_status() ) {
-			$product->set_status( 'publish' );
-			$product->update_meta_data( '_ig_auto_draft', 0 );
-			$changed = true;
-		}
 
 		$product->update_meta_data( '_ig_permalink', $permalink );
 		// Unix time of the Instagram post. The shop sorts by it, so the newest post is shown first.
@@ -519,10 +624,11 @@ class GOCNHAKIM_IG_Sync {
 	/**
 	 * Products the sync no longer sees are drafted, unless the setting says keep.
 	 *
-	 * @param array $seen Post IDs that the list returned, as keys.
+	 * @param array  $seen   Post keys that the list returned, as keys.
+	 * @param string $source instagram or threads. Only products of this source are drafted.
 	 * @return int Number of products changed.
 	 */
-	private function handle_removed( array $seen ) {
+	private function handle_removed( array $seen, $source = 'instagram' ) {
 		if ( 'keep' === $this->settings['on_removed'] ) {
 			return 0;
 		}
@@ -545,11 +651,11 @@ class GOCNHAKIM_IG_Sync {
 				continue;
 			}
 			$media_id = (string) $product->get_meta( '_ig_media_id' );
-			if ( '' === $media_id || isset( $seen[ $media_id ] ) || $product->get_meta( '_ig_removed_at' ) ) {
+			// A product of the other source is not in this list, so it is never drafted here.
+			if ( '' === $media_id || self::source_of( $media_id ) !== $source || isset( $seen[ $media_id ] ) || $product->get_meta( '_ig_removed_at' ) ) {
 				continue;
 			}
 
-			$product->update_meta_data( '_ig_prev_status', $product->get_status() );
 			$product->update_meta_data( '_ig_removed_at', time() );
 			$product->set_status( 'draft' );
 			$product->save();
@@ -809,9 +915,9 @@ class GOCNHAKIM_IG_Sync {
 		$ig_code = is_array( $data ) && isset( $data['ig_code'] ) ? (int) $data['ig_code'] : 0;
 
 		if ( 190 === $ig_code ) {
-			$this->set_error( __( 'Instagram rejected the access token. It may have expired. Connect again under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
+			$this->source_failed( 'instagram', __( 'Instagram rejected the access token. It may have expired. Connect again under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
 		} else {
-			$this->set_error( $error->get_error_message() );
+			$this->source_failed( 'instagram', $error->get_error_message() );
 		}
 	}
 

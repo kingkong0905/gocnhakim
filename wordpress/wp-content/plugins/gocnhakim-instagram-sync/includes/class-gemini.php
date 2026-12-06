@@ -83,7 +83,7 @@ class GOCNHAKIM_IG_Gemini {
 		$parts = array(
 			array(
 				'text' => "Write search-friendly content for this flower shop product page. The shop sells flowers in Vietnam.\n"
-					. "Look at the photo and read the Instagram caption. Describe the flowers and colours you see.\n\n"
+					. "Look at the photo and read the post caption (from Instagram or Threads). Describe the flowers and colours you see.\n\n"
 					. "Reply with JSON only, with these keys:\n"
 					. "- title: product name in Vietnamese with accents, 3 to 8 words, no price, no hashtags, no emoji.\n"
 					. "- description: product description in Vietnamese with accents, 5 to 7 sentences (about 80 to 120 words) about the flowers, their colours and shapes, the mood they create, and the occasions they suit; no hashtags, no emoji.\n"

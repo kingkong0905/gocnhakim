@@ -28,6 +28,8 @@ function kf_text_defaults() {
 		'kf_followers'         => '',
 		'kf_phone'             => '',
 		'kf_ga_id'             => '',
+		'kf_ads_id'            => '',
+		'kf_ads_label'         => '',
 		'kf_fb_app_id'         => '',
 		'kf_label_shop_tab'    => 'Cửa hàng',
 		'kf_label_blog_tab'    => 'Blog',
@@ -286,7 +288,7 @@ function kf_product_card( $product, $compact = false, $loading = 'lazy', $list =
 					<p class="text-sm font-semibold"><?php echo $price; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wc_price escapes. ?></p>
 				<?php endif; ?>
 				<div class="mt-auto pt-2">
-					<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank"<?php echo kf_track_attrs( 'cta_click', 'buy', $id, $name, $list ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
+					<a aria-label="<?php echo esc_attr( kf_text( 'kf_label_buy' ) . ' ' . $name ); ?>" href="<?php echo esc_url( kf_order_url( $id ) ); ?>" rel="noopener noreferrer" target="_blank"<?php echo kf_track_attrs( 'cta_click', 'buy', $id, $name, $list, (float) $product->get_price() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?> class="<?php echo esc_attr( KF_BTN_PRIMARY . ' kf-cta w-full' ); ?>">
 						<?php echo kf_icon( 'send' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- static markup. ?>
 						<?php echo esc_html( kf_text( 'kf_label_buy' ) ); ?>
 					</a>

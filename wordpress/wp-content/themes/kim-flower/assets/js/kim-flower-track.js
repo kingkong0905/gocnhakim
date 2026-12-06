@@ -43,6 +43,17 @@
 				base.items = [item];
 			}
 
+			// A Google Ads conversion for Mua ngay, Gọi and Đặt qua Zalo, when a conversion label is set.
+			var conversion = window.kfAdsConversion;
+			if (conversion && data.kfEvent === 'cta_click' && ['buy', 'call', 'zalo'].indexOf(data.kfCta) !== -1) {
+				var conv = { send_to: conversion.send_to, currency: 'VND', transport_type: 'beacon' };
+				var value = parseFloat(data.kfValue || '0');
+				if (value > 0) {
+					conv.value = value;
+				}
+				window.gtag('event', 'conversion', conv);
+			}
+
 			// The main event: select_item for a photo, cta_click for a button.
 			var main = copy(base);
 			if (data.kfEvent === 'cta_click' && data.kfCta) {

@@ -27,6 +27,8 @@ function kim_flower_customizer_fields() {
 		),
 		'kim_flower_analytics' => array(
 			'kf_ga_id' => __( 'Google Analytics measurement ID (G-XXXXXXX). Empty = no tracking.', 'kim-flower' ),
+			'kf_ads_id' => __( 'Google Ads ID (AW-XXXXXXXXX). Empty = no Google Ads tag.', 'kim-flower' ),
+			'kf_ads_label' => __( 'Google Ads conversion label, for example AbC-D_eFgHi. Empty = no conversions.', 'kim-flower' ),
 		),
 		'kim_flower_labels'  => array(
 			'kf_label_shop_tab'    => __( 'Shop tab', 'kim-flower' ),

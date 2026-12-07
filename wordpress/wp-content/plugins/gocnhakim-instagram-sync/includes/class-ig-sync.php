@@ -528,8 +528,19 @@ class GOCNHAKIM_IG_Sync {
 		$product->update_meta_data( '_ig_parsed_price', $price_key );
 
 		$product->update_meta_data( '_ig_permalink', $permalink );
-		// Unix time of the Instagram post. The shop sorts by it, so the newest post is shown first.
-		$product->update_meta_data( '_ig_timestamp', isset( $item['timestamp'] ) ? (int) strtotime( (string) $item['timestamp'] ) : 0 );
+		// Unix time of the post. The shop sorts by it, so the newest post is shown first.
+		$posted_at = isset( $item['timestamp'] ) ? (int) strtotime( (string) $item['timestamp'] ) : 0;
+		$product->update_meta_data( '_ig_timestamp', $posted_at );
+		// The product's date is the post's publish date (Instagram or Threads). Every sync sets it again, so products
+		// made before this change are corrected on the next sync.
+		$publish_at = self::publish_time( $posted_at, time() );
+		if ( $publish_at > 0 ) {
+			$current = $product->get_date_created();
+			if ( ! $current || $current->getTimestamp() !== $publish_at ) {
+				$changed = true;
+			}
+			$product->set_date_created( $publish_at );
+		}
 		$product->update_meta_data( '_ig_media_type', isset( $item['media_type'] ) ? (string) $item['media_type'] : '' );
 		$product->save();
 		$product_id = $product->get_id();
@@ -566,6 +577,19 @@ class GOCNHAKIM_IG_Sync {
 		} elseif ( $changed ) {
 			$this->report['updated']++;
 		}
+	}
+
+	/**
+	 * The post's publish time, for the product's date. 0 when there is none, or when it is in the future: WordPress would
+	 * hold a future-dated product back as scheduled.
+	 *
+	 * @param int $posted_at Unix time of the post, or 0.
+	 * @param int $now       Current Unix time.
+	 * @return int
+	 */
+	public static function publish_time( $posted_at, $now ) {
+		$posted_at = (int) $posted_at;
+		return ( $posted_at > 0 && $posted_at <= (int) $now ) ? $posted_at : 0;
 	}
 
 	/**

@@ -19,6 +19,57 @@ class GOCNHAKIM_IG_Admin {
 		add_action( 'admin_post_gocnhakim_ig_test', array( __CLASS__, 'handle_test' ) );
 		add_action( 'admin_post_gocnhakim_ig_sync_now', array( __CLASS__, 'handle_sync_now' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'show_notice' ) );
+		// wp-admin only: these hooks fire on the WooCommerce products list. The storefront does not use them.
+		// Priority 100 runs after WooCommerce has built its own column list.
+		add_filter( 'manage_edit-product_columns', array( __CLASS__, 'add_source_column' ), 100 );
+		add_action( 'manage_product_posts_custom_column', array( __CLASS__, 'render_source_column' ), 10, 2 );
+	}
+
+	/**
+	 * Products list: a Source column after the product name.
+	 *
+	 * @param array $columns Columns of the list.
+	 * @return array
+	 */
+	public static function add_source_column( $columns ) {
+		$new = array();
+		foreach ( $columns as $key => $label ) {
+			$new[ $key ] = $label;
+			if ( 'name' === $key ) {
+				$new['gocnhakim_source'] = __( 'Source', 'gocnhakim-instagram-sync' );
+			}
+		}
+		if ( ! isset( $new['gocnhakim_source'] ) ) {
+			$new['gocnhakim_source'] = __( 'Source', 'gocnhakim-instagram-sync' );
+		}
+		return $new;
+	}
+
+	/**
+	 * Source column: "Instagram" or "Threads", linked to the post. "Manual" for a product made by hand.
+	 *
+	 * @param string $column  Column key.
+	 * @param int    $post_id Product ID.
+	 */
+	public static function render_source_column( $column, $post_id ) {
+		if ( 'gocnhakim_source' !== $column ) {
+			return;
+		}
+
+		$media_id = (string) get_post_meta( $post_id, '_ig_media_id', true );
+		if ( '' === $media_id ) {
+			echo '<span class="description">' . esc_html__( 'Manual', 'gocnhakim-instagram-sync' ) . '</span>';
+			return;
+		}
+
+		// Brand names: not translated.
+		$label     = 'threads' === GOCNHAKIM_IG_Sync::source_of( $media_id ) ? 'Threads' : 'Instagram';
+		$permalink = (string) get_post_meta( $post_id, '_ig_permalink', true );
+		if ( '' === $permalink ) {
+			echo esc_html( $label );
+			return;
+		}
+		echo '<a href="' . esc_url( $permalink ) . '" target="_blank" rel="noopener">' . esc_html( $label ) . '</a>';
 	}
 
 	public static function add_menu() {

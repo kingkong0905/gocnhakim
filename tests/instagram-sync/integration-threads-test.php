@@ -258,6 +258,8 @@ check( 'S1 Threads photo post created with a prefixed ID', $t1 && 'publish' === 
 check( 'S1 Threads product has its price (200000)', $t1 && '200000' === $t1->get_regular_price() );
 check( 'S1 Threads product has its photo', $t1 && $t1->get_image_id() > 0 );
 check( 'S1 Threads product keeps the post link', $t1 && 'https://www.threads.com/@nasa/post/T1' === (string) $t1->get_meta( '_ig_permalink' ) );
+check( 'S1 Instagram product date is the post time (2026-12-01 10:00 UTC)', $ig && $ig->get_date_created() && gmmktime( 10, 0, 0, 12, 1, 2026 ) === $ig->get_date_created()->getTimestamp() );
+check( 'S1 Threads product date is the post time (2026-12-02 09:00 UTC)', $t1 && $t1->get_date_created() && gmmktime( 9, 0, 0, 12, 2, 2026 ) === $t1->get_date_created()->getTimestamp() );
 $t2 = product_for( 'threads:T2' );
 check( 'S2 Threads carousel created from its photo and video cover', $t2 && $t2->get_image_id() > 0 && 1 === count( $t2->get_gallery_image_ids() ) );
 check( 'S1 text-only Threads post is not imported', null === product_for( 'threads:T3' ) );

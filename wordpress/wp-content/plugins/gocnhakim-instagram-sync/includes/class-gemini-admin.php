@@ -11,14 +11,21 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class GOCNHAKIM_IG_Gemini_Admin {
 
-	const PAGE = 'gocnhakim-gemini';
+	const PAGE          = 'gocnhakim-gemini';
 	const ERRORS_OPTION = 'gocnhakim_gemini_last_errors';
+	const QUEUE_OPTION  = 'gocnhakim_gemini_refresh_queue'; // Product IDs still waiting for the background update.
+	const RESULT_OPTION = 'gocnhakim_gemini_refresh_result';
+	const BATCH_HOOK    = 'gocnhakim_gemini_refresh_batch';
+	const BATCH_SIZE    = 5;  // Products per background run. Each one is a Gemini request, so this stays under the per-minute limit.
+	const BATCH_DELAY   = 30; // Seconds between two background runs.
+	const ERRORS_KEEP   = 50; // Failures kept for the page.
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'add_menu' ) );
 		add_action( 'admin_post_gocnhakim_gemini_save', array( __CLASS__, 'handle_save' ) );
 		add_action( 'admin_post_gocnhakim_gemini_models', array( __CLASS__, 'handle_models' ) );
 		add_action( 'admin_post_gocnhakim_gemini_refresh', array( __CLASS__, 'handle_refresh' ) );
+		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_refresh_batch' ) );
 	}
 
 	public static function add_menu() {
@@ -105,6 +112,30 @@ class GOCNHAKIM_IG_Gemini_Admin {
 				</form>
 			</div>
 			<p class="description" style="max-width: 820px;"><?php esc_html_e( 'This rewrites the URL, SEO title, meta description and photo alt text of every product that came from Instagram, using its photo and caption. The product name is not changed: the sync copies the name from the caption. Old product links stop working unless WordPress redirects them.', 'gocnhakim-instagram-sync' ); ?></p>
+			<?php
+			$status = self::refresh_status();
+			if ( $status['total'] > 0 ) :
+				?>
+				<p class="description" style="max-width: 820px;">
+					<?php
+					printf(
+						/* translators: 1: products updated, 2: products in the update, 3: products failed, 4: products waiting */
+						esc_html__( 'Last update: %1$d of %2$d products updated, %3$d failed, %4$d waiting.', 'gocnhakim-instagram-sync' ),
+						(int) $status['updated'],
+						(int) $status['total'],
+						(int) $status['failed'],
+						(int) $status['waiting']
+					);
+					if ( $status['waiting'] > 0 ) {
+						/* translators: %d: products per background run */
+						echo ' ' . esc_html( sprintf( __( 'Updates run in the background, %d products at a time. Refresh this page to see progress.', 'gocnhakim-instagram-sync' ), self::BATCH_SIZE ) );
+					}
+					if ( $status['stopped'] ) {
+						echo ' ' . esc_html( $status['reason'] );
+					}
+					?>
+				</p>
+			<?php endif; ?>
 			<?php
 			$last_errors = get_option( self::ERRORS_OPTION, array() );
 			if ( ! empty( $last_errors ) ) :
@@ -209,39 +240,40 @@ class GOCNHAKIM_IG_Gemini_Admin {
 	}
 
 	/**
-	 * Button: writes a new Gemini URL for every existing product that came from Instagram.
+	 * Button: queues a new Gemini URL for every existing product that came from Instagram. The updates run in the
+	 * background, so the page does not wait for them.
 	 */
 	public static function handle_refresh() {
 		self::guard( 'gocnhakim_gemini_refresh' );
 
-		$result = self::refresh_urls( GOCNHAKIM_IG_Settings::get() );
-		if ( is_wp_error( $result ) ) {
-			self::back( 'error', $result->get_error_message() );
+		$settings = GOCNHAKIM_IG_Settings::get();
+		if ( ! GOCNHAKIM_IG_Gemini::enabled( $settings ) ) {
+			self::back( 'error', __( 'Turn on Gemini and save the API key and model first.', 'gocnhakim-instagram-sync' ) );
 		}
 
-		/* translators: 1: products updated, 2: products that failed */
-		$text = sprintf( __( 'Updated %1$d products (URL and SEO). %2$d failed.', 'gocnhakim-instagram-sync' ), $result['updated'], $result['failed'] );
-		if ( $result['stopped'] ) {
-			$text .= ' ' . sprintf( __( 'Stopped at the daily Gemini quota; %d products were not tried. Try again after the reset time in the reason below, or enable billing in Google AI Studio.', 'gocnhakim-instagram-sync' ), $result['skipped'] );
+		$queued = self::start_refresh();
+		if ( is_wp_error( $queued ) ) {
+			self::back( 'error', $queued->get_error_message() );
 		}
-		if ( ! empty( $result['errors'] ) ) {
-			$text .= ' ' . __( 'First error:', 'gocnhakim-instagram-sync' ) . ' ' . $result['errors'][0]['message'];
+		if ( 0 === $queued ) {
+			self::back( 'error', __( 'No products came from Instagram, so there is nothing to update.', 'gocnhakim-instagram-sync' ) );
 		}
-		self::back( $result['failed'] ? 'error' : 'success', $text );
+
+		/* translators: 1: products queued, 2: products per background run */
+		self::back( 'success', sprintf( __( 'Queued %1$d products. They update in the background, %2$d at a time. Refresh this page to see progress.', 'gocnhakim-instagram-sync' ), $queued, self::BATCH_SIZE ) );
 	}
 
 	/**
-	 * Writes a new Gemini URL for each live product that has an Instagram post ID. Trashed products are skipped.
+	 * Queues every live product that has an Instagram post ID, for the background runs. Trashed products are skipped.
+	 * Returns the number queued, or WP_Error while an earlier update still has products waiting.
 	 *
-	 * @param array $settings Plugin settings.
-	 * @return array|WP_Error Array with updated and failed counts.
+	 * @return int|WP_Error
 	 */
-	public static function refresh_urls( array $settings ) {
-		if ( ! GOCNHAKIM_IG_Gemini::enabled( $settings ) ) {
-			return new WP_Error( 'gocnhakim_gemini_off', __( 'Turn on Gemini and save the API key and model first.', 'gocnhakim-instagram-sync' ) );
-		}
-		if ( function_exists( 'set_time_limit' ) ) {
-			set_time_limit( 600 );
+	public static function start_refresh() {
+		$waiting = count( self::queue() );
+		if ( $waiting > 0 && wp_next_scheduled( self::BATCH_HOOK ) ) {
+			/* translators: %d: products still waiting for the earlier update */
+			return new WP_Error( 'gocnhakim_gemini_running', sprintf( __( 'An update is already running: %d products are still waiting.', 'gocnhakim-instagram-sync' ), $waiting ) );
 		}
 
 		$ids = get_posts(
@@ -257,53 +289,161 @@ class GOCNHAKIM_IG_Gemini_Admin {
 			)
 		);
 
-		$updated = 0;
-		$failed  = 0;
-		$skipped = 0;
-		$stopped = false;
-		$errors  = array();
-		foreach ( $ids as $index => $id ) {
+		update_option( self::QUEUE_OPTION, $ids, false );
+		update_option( self::RESULT_OPTION, self::empty_result( count( $ids ) ), false );
+		delete_option( self::ERRORS_OPTION );
+		if ( $ids ) {
+			self::schedule( 0 );
+		}
+		return count( $ids );
+	}
+
+	/**
+	 * Background run, started by WP-Cron: updates the next products in the queue, then schedules the next run while
+	 * products are still waiting.
+	 */
+	public static function run_refresh_batch() {
+		if ( empty( self::queue() ) ) {
+			return;
+		}
+
+		$settings = GOCNHAKIM_IG_Settings::get();
+		if ( ! GOCNHAKIM_IG_Gemini::enabled( $settings ) ) {
+			// Gemini was turned off, or its key or model removed. The rest of the queue is dropped, and the page says so.
+			$result            = self::result();
+			$result['skipped'] += count( self::queue() );
+			$result['stopped'] = true;
+			$result['reason']  = __( 'Gemini is off, so the products still waiting were not updated.', 'gocnhakim-instagram-sync' );
+			update_option( self::RESULT_OPTION, $result, false );
+			delete_option( self::QUEUE_OPTION );
+			return;
+		}
+		if ( function_exists( 'set_time_limit' ) ) {
+			set_time_limit( 600 );
+		}
+
+		$result = self::result();
+		for ( $run = 0; $run < self::BATCH_SIZE; $run++ ) {
+			$queue = self::queue();
+			if ( empty( $queue ) ) {
+				break;
+			}
+
+			// The product leaves the queue before it is tried. If it crashes PHP, it cannot hold up the rest of the queue.
+			$id = (int) array_shift( $queue );
+			update_option( self::QUEUE_OPTION, $queue, false );
+
 			$product = wc_get_product( $id );
 			if ( ! $product ) {
 				continue;
 			}
 
-			$caption = wp_strip_all_tags( (string) $product->get_description() );
-			$content = GOCNHAKIM_IG_Gemini::product_content( $product->get_image_id(), $caption, $product->get_name(), $settings );
-			if ( is_wp_error( $content ) ) {
-				++$failed;
-				$errors[] = self::error_row( $product, $content->get_error_message() );
-				if ( 'gocnhakim_gemini_quota' === $content->get_error_code() ) {
-					// The daily quota is gone for today. Further requests would fail too, so stop here.
-					$skipped = count( $ids ) - $index - 1;
-					$stopped = true;
-					break;
+			$outcome = self::refresh_product( $product, $settings );
+			if ( is_wp_error( $outcome ) ) {
+				++$result['failed'];
+				self::record_error( $product, $outcome->get_error_message() );
+				if ( 'gocnhakim_gemini_quota' === $outcome->get_error_code() ) {
+					// The daily quota is gone for today. Every other product would fail too, so the rest of the queue is dropped.
+					$result['skipped'] = count( $queue );
+					$result['stopped'] = true;
+					/* translators: %d: products not tried because the quota ran out */
+					$result['reason'] = sprintf( __( 'Stopped at the daily Gemini quota; %d products were not tried. Try again after the reset time in the reason below, or enable billing in Google AI Studio.', 'gocnhakim-instagram-sync' ), $result['skipped'] );
+					update_option( self::RESULT_OPTION, $result, false );
+					update_option( self::QUEUE_OPTION, array(), false );
+					return;
 				}
-				continue;
+			} else {
+				++$result['updated'];
 			}
-			if ( '' === $content['slug'] ) {
-				++$failed;
-				$errors[] = self::error_row( $product, __( 'Gemini returned no URL for this product.', 'gocnhakim-instagram-sync' ) );
-				continue;
-			}
-
-			GOCNHAKIM_IG_Gemini::store( $product, $content );
-			++$updated;
+			update_option( self::RESULT_OPTION, $result, false );
 		}
 
-		if ( $errors ) {
-			update_option( self::ERRORS_OPTION, array_slice( $errors, 0, 50 ), false );
-		} else {
-			delete_option( self::ERRORS_OPTION );
+		if ( ! empty( self::queue() ) ) {
+			self::schedule( self::BATCH_DELAY );
+		}
+	}
+
+	/**
+	 * Progress of the update, for the Gemini page.
+	 *
+	 * @return array{total:int,updated:int,failed:int,skipped:int,stopped:bool,reason:string,waiting:int}
+	 */
+	public static function refresh_status() {
+		return array_merge( self::result(), array( 'waiting' => count( self::queue() ) ) );
+	}
+
+	/**
+	 * Writes Gemini's URL and SEO fields on one product. Returns true, or WP_Error with the reason.
+	 *
+	 * @param WC_Product $product  Product.
+	 * @param array      $settings Plugin settings.
+	 * @return true|WP_Error
+	 */
+	private static function refresh_product( $product, array $settings ) {
+		$caption = wp_strip_all_tags( (string) $product->get_description() );
+		$content = GOCNHAKIM_IG_Gemini::product_content( $product->get_image_id(), $caption, $product->get_name(), $settings );
+		if ( is_wp_error( $content ) ) {
+			return $content;
+		}
+		if ( '' === $content['slug'] ) {
+			return new WP_Error( 'gocnhakim_gemini_noslug', __( 'Gemini returned no URL for this product.', 'gocnhakim-instagram-sync' ) );
 		}
 
+		GOCNHAKIM_IG_Gemini::store( $product, $content );
+		return true;
+	}
+
+	/**
+	 * @param int $total Products in the update.
+	 * @return array
+	 */
+	private static function empty_result( $total ) {
 		return array(
-			'updated' => $updated,
-			'failed'  => $failed,
-			'skipped' => $skipped,
-			'stopped' => $stopped,
-			'errors'  => $errors,
+			'total'   => (int) $total,
+			'updated' => 0,
+			'failed'  => 0,
+			'skipped' => 0,
+			'stopped' => false,
+			'reason'  => '',
 		);
+	}
+
+	/**
+	 * @return array The stored progress, with every key present.
+	 */
+	private static function result() {
+		$stored = get_option( self::RESULT_OPTION, array() );
+		return array_merge( self::empty_result( 0 ), is_array( $stored ) ? $stored : array() );
+	}
+
+	/**
+	 * @return int[] Product IDs still waiting for the background update.
+	 */
+	private static function queue() {
+		$queue = get_option( self::QUEUE_OPTION, array() );
+		return is_array( $queue ) ? array_values( $queue ) : array();
+	}
+
+	/**
+	 * Keeps a failure for the Gemini page. Only the newest ERRORS_KEEP are kept.
+	 *
+	 * @param WC_Product $product Product.
+	 * @param string     $message Reason.
+	 */
+	private static function record_error( $product, $message ) {
+		$errors   = get_option( self::ERRORS_OPTION, array() );
+		$errors   = is_array( $errors ) ? $errors : array();
+		$errors[] = self::error_row( $product, $message );
+		update_option( self::ERRORS_OPTION, array_slice( $errors, -self::ERRORS_KEEP ), false );
+	}
+
+	/**
+	 * @param int $delay Seconds from now.
+	 */
+	private static function schedule( $delay ) {
+		if ( ! wp_next_scheduled( self::BATCH_HOOK ) ) {
+			wp_schedule_single_event( time() + (int) $delay, self::BATCH_HOOK );
+		}
 	}
 
 	/**

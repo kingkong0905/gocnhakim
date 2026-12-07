@@ -543,11 +543,30 @@ check( 'S13 product tags follow the caption', in_array( 'hongdo', wp_get_object_
 check( 'S13 re-sync creates no products', $before === product_count() );
 check( 'S13 caption text back on the product after the caption changed', false === strpos( (string) product_for( '1001' )->get_description(), 'Mô tả Gemini' ) );
 
+// The button queues the products. WP-Cron then runs them in batches. These helpers run the batches the same way:
+// WP-Cron takes the event off the schedule before it runs, and the batch schedules the next one itself.
+function gemini_cron_batch() {
+	wp_clear_scheduled_hook( GOCNHAKIM_IG_Gemini_Admin::BATCH_HOOK );
+	GOCNHAKIM_IG_Gemini_Admin::run_refresh_batch();
+}
+
+function gemini_refresh_to_end() {
+	$queued = GOCNHAKIM_IG_Gemini_Admin::start_refresh();
+	for ( $run = 0; $run < 50 && GOCNHAKIM_IG_Gemini_Admin::refresh_status()['waiting'] > 0; $run++ ) {
+		gemini_cron_batch();
+	}
+	return array(
+		'queued' => $queued,
+		'status' => GOCNHAKIM_IG_Gemini_Admin::refresh_status(),
+	);
+}
+
 echo '--- Scenario 14: the Gemini button updates the URL of existing products ---' . PHP_EOL;
 $GLOBALS['apify']['gemini_suffix'] = '-v2';
-$result = GOCNHAKIM_IG_Gemini_Admin::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+$run                               = gemini_refresh_to_end();
 unset( $GLOBALS['apify']['gemini_suffix'] );
-check( 'S14 every live Instagram product updated (4)', is_array( $result ) && 4 === $result['updated'] && 0 === $result['failed'] );
+$result = $run['status'];
+check( 'S14 every live Instagram product updated (4)', 4 === $result['total'] && 4 === $result['updated'] && 0 === $result['failed'] && 0 === $result['waiting'] );
 check( 'S14 post A URL updated', 'bo-hong-do-nhung-v2' === product_for( '1001' )->get_slug() );
 check( 'S14 SEO title updated', 'Tiêu đề SEO bo-hong-do-nhung-v2' === (string) product_for( '1001' )->get_meta( '_kf_seo_title' ) );
 check( 'S14 product name updated by Gemini', 'Tên Gemini bo-hong-do-nhung-v2' === product_for( '1001' )->get_name() );
@@ -592,22 +611,26 @@ check( 'S16 card links to the product page, same as other products', kf_card_url
 
 echo '--- Scenario 17: the Gemini button records each failure with its reason ---' . PHP_EOL;
 $GLOBALS['apify']['gemini_fail'] = true;
-$failed_run                      = GOCNHAKIM_IG_Gemini_Admin::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+$failed_run                      = gemini_refresh_to_end();
 $GLOBALS['apify']['gemini_fail'] = false;
-check( 'S17 every failure counted (6 live products)', is_array( $failed_run ) && 6 === $failed_run['failed'] && 0 === $failed_run['updated'] );
-echo 'S17 detail: ' . json_encode( is_array( $failed_run ) ? array( 'failed' => $failed_run['failed'], 'updated' => $failed_run['updated'], 'first' => $failed_run['errors'][0]['message'] ?? null ) : $failed_run, JSON_UNESCAPED_UNICODE ) . PHP_EOL;
-check( 'S17 each failure has the reason from Google', is_array( $failed_run ) && false !== strpos( $failed_run['errors'][0]['message'], 'Quota exceeded' ) );
+$status                          = $failed_run['status'];
+check( 'S17 every failure counted (6 live products)', 6 === $status['failed'] && 0 === $status['updated'] );
 $stored = get_option( GOCNHAKIM_IG_Gemini_Admin::ERRORS_OPTION, array() );
-check( 'S17 failures are kept for the Gemini page (6)', is_array( $stored ) && 6 === count( $stored ) && false !== strpos( $stored[0]['message'], 'Quota exceeded' ) );
+echo 'S17 detail: ' . json_encode( array( 'failed' => $status['failed'], 'updated' => $status['updated'], 'first' => $stored[0]['message'] ?? null ), JSON_UNESCAPED_UNICODE ) . PHP_EOL;
+check( 'S17 each failure has the reason from Google', is_array( $stored ) && ! empty( $stored ) && false !== strpos( $stored[0]['message'], 'Quota exceeded' ) );
+check( 'S17 failures are kept for the Gemini page (6)', is_array( $stored ) && 6 === count( $stored ) );
 check( 'S17 failed products keep their URL', 'bo-hong-do-nhung-v2' === product_for( '1001' )->get_slug() );
 
 echo '--- Scenario 18: a daily quota stops the button instead of retrying every product ---' . PHP_EOL;
 $GLOBALS['apify']['gemini_fail'] = 'daily';
-$daily                           = GOCNHAKIM_IG_Gemini_Admin::refresh_urls( GOCNHAKIM_IG_Settings::get() );
+$daily_run                       = gemini_refresh_to_end();
 $GLOBALS['apify']['gemini_fail'] = false;
-check( 'S18 stopped after the first daily-quota error', is_array( $daily ) && true === $daily['stopped'] && 1 === $daily['failed'] );
-check( 'S18 the other products were not tried', is_array( $daily ) && 5 === $daily['skipped'] );
-check( 'S18 the reason says the daily quota is used up', is_array( $daily ) && false !== strpos( $daily['errors'][0]['message'], 'Daily Gemini quota used up' ) );
+$daily                           = $daily_run['status'];
+$stored                          = get_option( GOCNHAKIM_IG_Gemini_Admin::ERRORS_OPTION, array() );
+check( 'S18 stopped after the first daily-quota error', true === $daily['stopped'] && 1 === $daily['failed'] );
+check( 'S18 the other products were not tried', 5 === $daily['skipped'] && 0 === $daily['waiting'] );
+check( 'S18 the page reason says how many were not tried', false !== strpos( $daily['reason'], '5 products were not tried' ) );
+check( 'S18 the error says the daily quota is used up', is_array( $stored ) && false !== strpos( $stored[0]['message'], 'Daily Gemini quota used up' ) );
 
 echo '--- Scenario 19: Gemini runs only for new products, and stops at the daily quota during a sync ---' . PHP_EOL;
 $GLOBALS['apify']['gemini_fail'] = 'daily';
@@ -622,6 +645,43 @@ check( 'S19 new products without Gemini keep their default URL', product_for( '1
 $calls_before = count( $GLOBALS['apify']['gemini_calls'] );
 ( new GOCNHAKIM_IG_Sync() )->run( 'test' );
 check( 'S19 a later sync with no new products sends nothing to Gemini', $calls_before === count( $GLOBALS['apify']['gemini_calls'] ) );
+
+echo '--- Scenario 20: the Gemini button queues the products and runs them in background batches ---' . PHP_EOL;
+wp_clear_scheduled_hook( GOCNHAKIM_IG_Gemini_Admin::BATCH_HOOK );
+$live = count(
+	get_posts(
+		array(
+			'post_type'      => 'product',
+			'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+			'meta_key'       => '_ig_media_id',
+			'fields'         => 'ids',
+			'posts_per_page' => -1,
+			'no_found_rows'  => true,
+		)
+	)
+);
+check( 'S20 more live products than one background run (so it takes two runs)', $live > GOCNHAKIM_IG_Gemini_Admin::BATCH_SIZE );
+
+$GLOBALS['apify']['gemini_suffix'] = '-v3';
+$calls_before                      = count( $GLOBALS['apify']['gemini_calls'] );
+$queued                            = GOCNHAKIM_IG_Gemini_Admin::start_refresh();
+check( 'S20 start queues every live product', $live === $queued );
+check( 'S20 start sends nothing to Gemini', $calls_before === count( $GLOBALS['apify']['gemini_calls'] ) );
+check( 'S20 start schedules a background run', false !== wp_next_scheduled( GOCNHAKIM_IG_Gemini_Admin::BATCH_HOOK ) );
+$again = GOCNHAKIM_IG_Gemini_Admin::start_refresh();
+check( 'S20 a second start is refused while products are waiting', is_wp_error( $again ) && 'gocnhakim_gemini_running' === $again->get_error_code() );
+
+gemini_cron_batch();
+$status = GOCNHAKIM_IG_Gemini_Admin::refresh_status();
+check( 'S20 one background run updates one batch', GOCNHAKIM_IG_Gemini_Admin::BATCH_SIZE === $status['updated'] && $live - GOCNHAKIM_IG_Gemini_Admin::BATCH_SIZE === $status['waiting'] );
+check( 'S20 the next run is scheduled while products wait', false !== wp_next_scheduled( GOCNHAKIM_IG_Gemini_Admin::BATCH_HOOK ) );
+
+gemini_cron_batch();
+$status = GOCNHAKIM_IG_Gemini_Admin::refresh_status();
+check( 'S20 the last run finishes the queue with no failures', $live === $status['updated'] && 0 === $status['waiting'] && 0 === $status['failed'] );
+check( 'S20 nothing is scheduled once the queue is empty', false === wp_next_scheduled( GOCNHAKIM_IG_Gemini_Admin::BATCH_HOOK ) );
+unset( $GLOBALS['apify']['gemini_suffix'] );
+check( 'S20 URL updated by the background run', 'bo-hong-do-nhung-v3' === product_for( '1001' )->get_slug() );
 
 echo PHP_EOL . ( $failures ? "$failures check(s) failed" : 'All checks passed' ) . PHP_EOL;
 exit( $failures ? 1 : 0 );

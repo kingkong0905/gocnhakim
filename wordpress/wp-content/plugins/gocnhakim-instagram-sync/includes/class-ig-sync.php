@@ -221,8 +221,14 @@ class GOCNHAKIM_IG_Sync {
 			return;
 		}
 
-		// Compare with the number asked for, which can be higher than the setting (the actor's minimum).
-		$complete = $result['read'] > 0 && $result['read'] < $result['limit'];
+		// Compare with the number asked for, which can be higher than the setting (the actor's minimum). Removals also
+		// need at least one usable post: if the mapper drops every row, an empty list must not draft the shop's products.
+		$complete = count( $result['posts'] ) > 0 && $result['read'] < $result['limit'];
+		if ( empty( $result['posts'] ) ) {
+			$this->report['errors'][] = $result['read'] > 0
+				? __( 'Threads: the account has posts, but none could be made into products. Products need a photo and must be the account\'s own posts.', 'gocnhakim-instagram-sync' )
+				: __( 'Threads: the account returned no posts. Check the username and that the account is public.', 'gocnhakim-instagram-sync' );
+		}
 		$this->process_items( $result['posts'], $complete, 'threads' );
 		$this->sources_ok++;
 	}

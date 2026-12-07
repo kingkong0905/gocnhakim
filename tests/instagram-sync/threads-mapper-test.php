@@ -139,6 +139,15 @@ expect_same( 'text only: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( thre
 expect_same( 'gif: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'media_type' => 'gif', 'media_url' => 'https://cdn.threads.example/g.gif' ) ), 'nasa' ) );
 expect_same( 'photo with no url: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'media_url' => '' ) ), 'nasa' ) );
 
+// User mode, as the actor really returns it: a carousel is media_type "carousel" with only its first image in media_url
+// (media_urls is empty). It is kept as a photo, so the product gets its image.
+$user_carousel = GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'post_code' => 'UCAR1', 'media_type' => 'carousel', 'media_url' => 'https://cdn.threads.example/first.jpg', 'media_urls' => array(), 'media_url_types' => array(), 'video_cover_url' => '' ) ), 'nasa' );
+expect_same(
+	'user-mode carousel: kept as one photo',
+	array( 'UCAR1', 'IMAGE', 'https://cdn.threads.example/first.jpg', false ),
+	null === $user_carousel ? null : array( $user_carousel['id'], $user_carousel['media_type'], $user_carousel['media_url'], isset( $user_carousel['children'] ) )
+);
+
 // Another account's post, a repost, and a reply under someone else's post are skipped.
 expect_same( 'other author: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'username' => 'someone_else' ) ), 'nasa' ) );
 expect_same( 'repost flag: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'is_repost' => true ) ), 'nasa' ) );

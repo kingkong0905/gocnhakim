@@ -216,7 +216,8 @@ class GOCNHAKIM_THREADS_Apify {
 			return array();
 		}
 		$type = strtolower( self::text_field( $raw, 'media_type' ) );
-		if ( 'photo' === $type ) {
+		// In user mode a carousel comes as media_type "carousel" with only its first image in media_url, so it is kept as a photo.
+		if ( 'photo' === $type || 'carousel' === $type ) {
 			return array( self::media_node( 'IMAGE', $url, $url ) );
 		}
 		if ( 'video' === $type ) {

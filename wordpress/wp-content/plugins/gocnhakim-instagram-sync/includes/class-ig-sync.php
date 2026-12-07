@@ -502,7 +502,10 @@ class GOCNHAKIM_IG_Sync {
 		}
 		$description = $this->description_html( $caption, $permalink );
 		if ( $kept && '' !== (string) $product->get_meta( '_kf_gemini_description' ) ) {
-			$description = $this->gemini_description_html( (string) $product->get_meta( '_kf_gemini_description' ), $permalink, (array) $product->get_meta( '_kf_gemini_details' ) );
+			// Products described before the details list existed have no stored details, and get_meta() returns ''.
+			// (array) '' would become array( '' ), so only a real array is used.
+			$details     = $product->get_meta( '_kf_gemini_details' );
+			$description = $this->gemini_description_html( (string) $product->get_meta( '_kf_gemini_description' ), $permalink, is_array( $details ) ? $details : array() );
 		}
 		if ( ! $is_new && ! $kept ) {
 			$product->delete_meta_data( '_kf_gemini_title' );

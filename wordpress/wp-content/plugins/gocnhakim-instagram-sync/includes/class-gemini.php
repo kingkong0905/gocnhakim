@@ -209,9 +209,16 @@ class GOCNHAKIM_IG_Gemini {
 	 */
 	public static function description_html( $text, $permalink, $details = array() ) {
 		$html = wp_kses_post( wpautop( esc_html( $text ) ) );
-		if ( ! empty( $details ) ) {
+		// Stored details can be missing or malformed (products described before the details list existed), so only complete items are shown.
+		$items = is_array( $details ) ? array_filter(
+			$details,
+			static function ( $item ) {
+				return is_array( $item ) && isset( $item['label'], $item['value'] );
+			}
+		) : array();
+		if ( ! empty( $items ) ) {
 			$html .= '<ul class="kf-details">';
-			foreach ( $details as $item ) {
+			foreach ( $items as $item ) {
 				$html .= '<li><strong>' . esc_html( $item['label'] ) . ':</strong> ' . esc_html( $item['value'] ) . '</li>';
 			}
 			$html .= '</ul>';

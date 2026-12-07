@@ -1,8 +1,10 @@
-# Builds the WordPress image and deploys it to the Hostinger VPS after a merge to main.
+# Tests, builds the WordPress image and deploys it to the Hostinger VPS after a merge to main.
 #
-# 1. build-image: builds deploy/Dockerfile (the theme and plugins in wordpress/wp-content on top of
+# 1. test: runs the unit tests in tests/instagram-sync (the *-test.php files, except integration-*).
+#    They need PHP only, no WordPress or Docker. If any test fails, nothing below runs.
+# 2. build-image: builds deploy/Dockerfile (the theme and plugins in wordpress/wp-content on top of
 #    the official WordPress image) and pushes it to GHCR, tagged with the commit SHA.
-# 2. deploy: calls the official hostinger/deploy-on-vps action. It sends Hostinger a link to
+# 3. deploy: calls the official hostinger/deploy-on-vps action. It sends Hostinger a link to
 #    deploy/docker-compose.yml at this commit, plus the environment variables below. Hostinger then
 #    runs that compose file on the VPS.
 #
@@ -37,8 +39,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: Run the unit tests
+    # A manual run from a feature branch would still test main, so block it, as the other jobs do.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+
+      - name: Run the unit tests
+        run: |
+          for test in tests/instagram-sync/*-test.php; do
+            name=$(basename "$test")
+            case "$name" in
+              # The integration tests need the Docker stack, so they are not run here.
+              integration-*) continue ;;
+            esac
+            echo "::group::$name"
+            php "$test"
+            echo "::endgroup::"
+          done
+
   build-image:
     name: Build and push the WordPress image
+    # Runs only after the unit tests pass.
+    needs: test
     # A manual run from a feature branch would still deploy main, so block it.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -71,7 +105,7 @@ jobs:
 
   deploy:
     name: Deploy to Hostinger
-    needs: build-image
+    needs: [test, build-image]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production

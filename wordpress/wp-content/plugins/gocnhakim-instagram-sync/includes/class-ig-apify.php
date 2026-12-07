@@ -216,6 +216,104 @@ class GOCNHAKIM_IG_Apify {
 	}
 
 	/**
+	 * Starts an actor run and returns at once, without waiting for the run. Apify calls the webhooks in $webhooks when
+	 * the run ends.
+	 *
+	 * @param string $actor    Actor ID, such as futurizerush~meta-threads-scraper.
+	 * @param string $token    Apify token.
+	 * @param array  $input    Actor input.
+	 * @param string $webhooks Base64 JSON array of webhooks, from GOCNHAKIM_THREADS_Webhook::webhooks_param(). '' for none.
+	 * @return array|WP_Error The run, with id, status, defaultDatasetId and defaultKeyValueStoreId.
+	 */
+	public static function start_run( $actor, $token, array $input, $webhooks = '' ) {
+		$url = self::API . '/acts/' . $actor . '/runs';
+		if ( '' !== $webhooks ) {
+			$url = add_query_arg( 'webhooks', $webhooks, $url );
+		}
+		$body = self::request( 'POST', $url, $token, $input );
+		return is_wp_error( $body ) ? $body : self::data( $body );
+	}
+
+	/**
+	 * @param string $token  Apify token.
+	 * @param string $run_id Run ID.
+	 * @return array|WP_Error The run: status, statusMessage, defaultDatasetId, defaultKeyValueStoreId and more.
+	 */
+	public static function get_run( $token, $run_id ) {
+		$body = self::request( 'GET', self::API . '/actor-runs/' . rawurlencode( (string) $run_id ), $token );
+		return is_wp_error( $body ) ? $body : self::data( $body );
+	}
+
+	/**
+	 * The input a run received. Apify keeps it in the run's key-value store, as the record INPUT.
+	 *
+	 * @param string $token    Apify token.
+	 * @param string $store_id Key-value store ID of the run.
+	 * @return array|WP_Error
+	 */
+	public static function get_input( $token, $store_id ) {
+		return self::request( 'GET', self::API . '/key-value-stores/' . rawurlencode( (string) $store_id ) . '/records/INPUT', $token );
+	}
+
+	/**
+	 * @param string $token      Apify token.
+	 * @param string $dataset_id Dataset ID of the run.
+	 * @return array|WP_Error The items, as a list.
+	 */
+	public static function get_dataset_items( $token, $dataset_id ) {
+		return self::request( 'GET', self::API . '/datasets/' . rawurlencode( (string) $dataset_id ) . '/items?format=json', $token );
+	}
+
+	/**
+	 * @param array $body Decoded response.
+	 * @return array|WP_Error The "data" object of the response.
+	 */
+	private static function data( array $body ) {
+		if ( ! isset( $body['data'] ) || ! is_array( $body['data'] ) ) {
+			return new WP_Error( 'gocnhakim_apify_bad_response', __( 'Apify sent an unreadable response.', 'gocnhakim-instagram-sync' ) );
+		}
+		return $body['data'];
+	}
+
+	/**
+	 * One call to the Apify API. Returns the decoded JSON, or an error.
+	 *
+	 * @param string     $method GET or POST.
+	 * @param string     $url    Full URL.
+	 * @param string     $token  Apify token.
+	 * @param array|null $body   Request body, or null for none.
+	 * @return array|WP_Error
+	 */
+	private static function request( $method, $url, $token, $body = null ) {
+		$args = array(
+			'method'  => $method,
+			'timeout' => 60,
+			'headers' => array( 'Authorization' => 'Bearer ' . $token ),
+		);
+		if ( null !== $body ) {
+			$args['headers']['Content-Type'] = 'application/json';
+			$args['body']                    = wp_json_encode( $body );
+		}
+
+		$response = wp_remote_request( $url, $args );
+		if ( is_wp_error( $response ) ) {
+			return new WP_Error( 'gocnhakim_apify_http', __( 'Could not reach Apify.', 'gocnhakim-instagram-sync' ) );
+		}
+
+		$status  = (int) wp_remote_retrieve_response_code( $response );
+		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		if ( 200 !== $status && 201 !== $status ) {
+			$message = is_array( $decoded ) && isset( $decoded['error']['message'] ) ? (string) $decoded['error']['message'] : '';
+			/* translators: %d: HTTP status code */
+			return new WP_Error( 'gocnhakim_apify_api', '' !== $message ? $message : sprintf( __( 'Apify returned HTTP %d.', 'gocnhakim-instagram-sync' ), $status ) );
+		}
+		if ( ! is_array( $decoded ) ) {
+			return new WP_Error( 'gocnhakim_apify_bad_response', __( 'Apify sent an unreadable response.', 'gocnhakim-instagram-sync' ) );
+		}
+		return $decoded;
+	}
+
+	/**
 	 * @param string $username Instagram username, with or without @ or spaces.
 	 * @return string
 	 */

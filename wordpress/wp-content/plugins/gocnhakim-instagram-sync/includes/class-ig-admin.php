@@ -179,6 +179,34 @@ class GOCNHAKIM_IG_Admin {
 							?>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Threads sync', 'gocnhakim-instagram-sync' ); ?></th>
+						<td>
+							<?php
+							$threads_pending = get_option( GOCNHAKIM_THREADS_Webhook::PENDING_OPTION, array() );
+							$threads_report  = get_option( GOCNHAKIM_IG_Sync::THREADS_REPORT_OPTION, array() );
+							$waiting         = is_array( $threads_pending ) && ! empty( $threads_pending['run_id'] );
+							if ( $waiting ) {
+								/* translators: %s: Apify run ID */
+								echo esc_html( sprintf( __( 'Apify run %s is running. The products are made when it reports back.', 'gocnhakim-instagram-sync' ), $threads_pending['run_id'] ) );
+								echo '<br>';
+							}
+							if ( ! empty( $threads_report ) ) {
+								echo esc_html( wp_date( $date_fmt, (int) $threads_report['finished'] ) . ' (' . $threads_report['trigger'] . '): ' . strtoupper( $threads_report['status'] ) );
+								echo '<br>' . esc_html( $threads_report['message'] );
+								if ( ! empty( $threads_report['errors'] ) ) {
+									echo '<ul style="margin: 6px 0 0 18px; list-style: disc;">';
+									foreach ( $threads_report['errors'] as $error ) {
+										echo '<li>' . esc_html( $error ) . '</li>';
+									}
+									echo '</ul>';
+								}
+							} elseif ( ! $waiting ) {
+								esc_html_e( 'Never run.', 'gocnhakim-instagram-sync' );
+							}
+							?>
+						</td>
+					</tr>
 				</tbody>
 			</table>
 

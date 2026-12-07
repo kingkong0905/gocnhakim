@@ -23,28 +23,20 @@ class GOCNHAKIM_THREADS_Apify {
 	const MAX_LIMIT = 200;
 
 	/**
-	 * Reads the newest posts of a Threads account.
+	 * Turns the items of an actor run into posts: the rows of the account's own posts that can become products.
 	 *
-	 * @param string $token    Apify API token.
-	 * @param string $username Threads username, or a threads.com or threads.net profile link.
-	 * @param int    $limit    Maximum posts to read (MIN_LIMIT to MAX_LIMIT).
-	 * @return array|WP_Error Array with 'posts' (mapped posts, newest first), 'read' (post rows the actor returned)
-	 *                        and 'limit' (the number of posts asked for).
+	 * @param array  $raw_items The dataset items of the run.
+	 * @param string $username  The account being read.
+	 * @param int    $limit     The number of posts asked for.
+	 * @return array Array with 'posts' (mapped posts, in the order of the rows), 'read' (post rows in the dataset),
+	 *               'limit' and 'dropped' (post rows left out, counted by media_type).
 	 */
-	public static function fetch_posts( $token, $username, $limit ) {
-		$username = self::parse_username( $username );
-		if ( '' === $username ) {
-			return new WP_Error( 'gocnhakim_threads_username', __( 'The Threads username is not valid.', 'gocnhakim-instagram-sync' ) );
-		}
+	public static function collect_posts( array $raw_items, $username, $limit ) {
 		$limit = self::effective_limit( $limit );
 
-		$raw_items = GOCNHAKIM_IG_Apify::run_actor( self::ACTOR, $token, self::request_input( $username, $limit ) );
-		if ( is_wp_error( $raw_items ) ) {
-			return $raw_items;
-		}
-
-		$posts = array();
-		$read  = 0;
+		$posts   = array();
+		$read    = 0;
+		$dropped = array(); // Post rows that could not be made into products, counted by media_type.
 		foreach ( $raw_items as $raw ) {
 			// The dataset also holds a "profile" row for the account, and rows from other tabs. Only posts count.
 			if ( ! is_array( $raw ) || ! self::is_post_row( $raw ) ) {
@@ -54,13 +46,18 @@ class GOCNHAKIM_THREADS_Apify {
 			$post = self::map_post( $raw, $username );
 			if ( null !== $post ) {
 				$posts[] = $post;
+				continue;
 			}
+			$type             = strtolower( self::text_field( $raw, 'media_type' ) );
+			$type             = '' === $type ? '(none)' : $type;
+			$dropped[ $type ] = isset( $dropped[ $type ] ) ? $dropped[ $type ] + 1 : 1;
 		}
 
 		return array(
-			'posts' => $posts,
-			'read'  => $read,
-			'limit' => $limit,
+			'posts'   => $posts,
+			'read'    => $read,
+			'limit'   => $limit,
+			'dropped' => $dropped,
 		);
 	}
 
@@ -201,14 +198,17 @@ class GOCNHAKIM_THREADS_Apify {
 				if ( '' === $url ) {
 					continue;
 				}
-				if ( 'photo' === $kind ) {
-					$media[] = self::media_node( 'IMAGE', $url, $url );
-				} elseif ( 'video' === $kind ) {
+				// Without media_url_types (user mode) a .mp4 is a video and any other URL is a photo.
+				if ( 'video' === $kind || ( '' === $kind && self::is_video_url( $url ) ) ) {
 					$media[] = self::media_node( 'VIDEO', $url, self::cover_beside( $urls, $kinds, $index ) );
+				} elseif ( 'photo' === $kind || '' === $kind ) {
+					$media[] = self::media_node( 'IMAGE', $url, $url );
 				}
 				// A video_cover entry is used as its video's thumbnail, never as an item of its own.
 			}
-			return $media;
+			if ( $media ) {
+				return $media;
+			}
 		}
 
 		$url = self::text_field( $raw, 'media_url' );
@@ -224,6 +224,16 @@ class GOCNHAKIM_THREADS_Apify {
 			return array( self::media_node( 'VIDEO', $url, self::text_field( $raw, 'video_cover_url' ) ) );
 		}
 		return array(); // A GIF, a text post, or anything else that is not a photo or video.
+	}
+
+	/**
+	 * True when a URL points to a video file (.mp4 or .mov). Used only when the row gives no media_url_types.
+	 *
+	 * @param string $url Media URL.
+	 * @return bool
+	 */
+	private static function is_video_url( $url ) {
+		return 1 === preg_match( '/\.(mp4|mov)(\?|$)/i', (string) $url );
 	}
 
 	/**

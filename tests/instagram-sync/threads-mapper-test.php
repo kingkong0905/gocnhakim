@@ -134,6 +134,15 @@ expect_same( 'carousel with the cover first: the video takes the cover before it
 $one_in_list = GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'post_code' => 'ONE1', 'media_urls' => array( 'https://cdn.threads.example/one.jpg' ), 'media_url_types' => array( 'photo' ), 'media_url' => '' ) ), 'nasa' );
 expect_same( 'one-item list: a single IMAGE with no children', array( 'IMAGE', false ), array( $one_in_list['media_type'], isset( $one_in_list['children'] ) ) );
 
+// User mode can fill media_urls without media_url_types. Then each slide is a photo, a .mp4 is a video, and a list with
+// nothing usable falls back to media_url.
+$no_kinds = GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'post_code' => 'NK1', 'media_type' => 'carousel', 'media_url' => 'https://cdn.threads.example/s1.jpg', 'media_urls' => array( 'https://cdn.threads.example/s1.jpg', 'https://cdn.threads.example/s2.jpg' ), 'media_url_types' => array() ) ), 'nasa' );
+expect_same( 'carousel with a slide list but no kinds: kept as a carousel of two photos', array( 'CAROUSEL_ALBUM', 2 ), null === $no_kinds ? null : array( $no_kinds['media_type'], count( $no_kinds['children']['data'] ) ) );
+$no_kinds_video = GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'post_code' => 'NK2', 'media_type' => 'carousel', 'media_url' => 'https://cdn.threads.example/s1.jpg', 'media_urls' => array( 'https://cdn.threads.example/s1.jpg', 'https://cdn.threads.example/v.mp4' ), 'media_url_types' => array() ) ), 'nasa' );
+expect_same( 'carousel with no kinds: an .mp4 slide is a VIDEO', 'VIDEO', null === $no_kinds_video ? null : $no_kinds_video['children']['data'][1]['media_type'] );
+$junk_list = GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'post_code' => 'NK3', 'media_type' => 'carousel', 'media_url' => 'https://cdn.threads.example/one.jpg', 'media_urls' => array( null, '' ), 'media_url_types' => array() ) ), 'nasa' );
+expect_same( 'unusable slide list: falls back to media_url', array( 'IMAGE', 'https://cdn.threads.example/one.jpg' ), null === $junk_list ? null : array( $junk_list['media_type'], $junk_list['media_url'] ) );
+
 // Text only, a GIF, and media without a URL have no photo, so they are skipped.
 expect_same( 'text only: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'media_type' => 'text', 'media_url' => '' ) ), 'nasa' ) );
 expect_same( 'gif: skipped', null, GOCNHAKIM_THREADS_Apify::map_post( threads_row( array( 'media_type' => 'gif', 'media_url' => 'https://cdn.threads.example/g.gif' ) ), 'nasa' ) );

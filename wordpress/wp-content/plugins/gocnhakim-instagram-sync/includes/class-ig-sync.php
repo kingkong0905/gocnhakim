@@ -29,6 +29,7 @@ class GOCNHAKIM_IG_Sync {
 	const LOCK_KEY      = 'gocnhakim_ig_sync_lock';
 	const REPORT_OPTION = 'gocnhakim_ig_last_report';
 	const THREADS_REPORT_OPTION = 'gocnhakim_threads_last_report'; // The last Threads run, written when its Apify webhook is handled.
+	const INSTAGRAM_REPORT_OPTION = 'gocnhakim_instagram_last_report'; // The last Instagram run, written when its Apify webhook is handled.
 	const AVATAR_ID_OPTION   = 'gocnhakim_ig_avatar_id';   // Attachment ID of the synced profile photo.
 	const AVATAR_HASH_OPTION = 'gocnhakim_ig_avatar_hash'; // MD5 of that photo, to detect a change.
 	const PROFILE_SYNCED_OPTION = 'gocnhakim_ig_profile_synced_at'; // When the profile was last read (Unix time).
@@ -148,8 +149,8 @@ class GOCNHAKIM_IG_Sync {
 	private function sync() {
 		$this->settings = GOCNHAKIM_IG_Settings::get();
 
-		$has_instagram = $this->instagram_set_up();
-		$has_threads   = '' !== $this->settings['threads_username'];
+		$has_instagram = ! empty( $this->settings['instagram_enabled'] ) && $this->instagram_set_up();
+		$has_threads   = ! empty( $this->settings['threads_enabled'] ) && '' !== $this->settings['threads_username'];
 		if ( ! $has_instagram && ! $has_threads ) {
 			$this->set_error( __( 'Add an Instagram account or a Threads username under WooCommerce > Instagram Sync.', 'gocnhakim-instagram-sync' ) );
 			return;
@@ -241,7 +242,7 @@ class GOCNHAKIM_IG_Sync {
 
 		// Apify runs asynchronously. The products are made when its webhook reports that the run has finished.
 		$limit = GOCNHAKIM_THREADS_Apify::effective_limit( $this->settings['threads_limit'] );
-		$run   = GOCNHAKIM_THREADS_Webhook::start( $this->settings['apify_token'], $username, $limit );
+		$run   = GOCNHAKIM_APIFY_Webhook::start( 'threads', $this->settings['apify_token'], GOCNHAKIM_THREADS_Apify::ACTOR, GOCNHAKIM_THREADS_Apify::request_input( $username, $limit ), $username, $limit );
 		if ( is_wp_error( $run ) ) {
 			$this->source_failed( 'threads', $run->get_error_message() );
 			return;
@@ -254,23 +255,30 @@ class GOCNHAKIM_IG_Sync {
 	}
 
 	/**
-	 * Makes or updates the products of a Threads run that Apify has finished. The webhook queues this in WP-Cron.
-	 * The result goes to its own report, so the Instagram report of the last sync is kept.
+	 * Makes or updates the products of a run that Apify has finished. The webhook queues this in WP-Cron. The result
+	 * goes to the source's own report, so the last sync report is kept.
 	 *
+	 * @param string $source instagram or threads.
 	 * @param string $run_id Run ID the webhook named.
 	 * @return void
 	 */
-	public static function process_threads_run( $run_id ) {
+	public static function process_run( $source, $run_id ) {
 		$run_id  = (string) $run_id;
-		$pending = get_option( GOCNHAKIM_THREADS_Webhook::PENDING_OPTION, array() );
-		$pending = is_array( $pending ) ? $pending : array();
+		$pending = GOCNHAKIM_APIFY_Webhook::pending_run( $source );
 		if ( empty( $pending['run_id'] ) || (string) $pending['run_id'] !== $run_id ) {
-			GOCNHAKIM_THREADS_Webhook::log( 'cron skipped: not the pending run', array( 'run_id' => $run_id ) );
+			GOCNHAKIM_APIFY_Webhook::log( $source, 'cron skipped: not the pending run', array( 'run_id' => $run_id ) );
+			return;
+		}
+		// A source turned off after its run started: the run is dropped, so no products are made from it.
+		$settings = GOCNHAKIM_IG_Settings::get();
+		if ( empty( $settings[ $source . '_enabled' ] ) ) {
+			GOCNHAKIM_APIFY_Webhook::clear_pending( $source );
+			GOCNHAKIM_APIFY_Webhook::log( $source, 'run dropped: source is turned off', array( 'run_id' => $run_id ) );
 			return;
 		}
 		if ( get_transient( self::LOCK_KEY ) ) {
 			// Another sync is running. Try again in a minute.
-			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, GOCNHAKIM_THREADS_Webhook::CRON_HOOK, array( $run_id ) );
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, GOCNHAKIM_APIFY_Webhook::cron_hook( $source ), array( $run_id ) );
 			return;
 		}
 
@@ -279,19 +287,30 @@ class GOCNHAKIM_IG_Sync {
 		}
 		set_transient( self::LOCK_KEY, time(), 15 * MINUTE_IN_SECONDS );
 		try {
-			( new self() )->finish_threads( $pending );
+			( new self() )->finish_run( $source, $pending );
 		} finally {
 			delete_transient( self::LOCK_KEY );
 		}
 	}
 
 	/**
-	 * Reads a finished Threads run from Apify and makes or updates its products. Saves the Threads report at the end.
+	 * The option that holds the last report of a source's Apify run.
 	 *
-	 * @param array $pending The pending run saved by GOCNHAKIM_THREADS_Webhook::start().
+	 * @param string $source instagram or threads.
+	 * @return string
+	 */
+	public static function report_option( $source ) {
+		return 'threads' === $source ? self::THREADS_REPORT_OPTION : self::INSTAGRAM_REPORT_OPTION;
+	}
+
+	/**
+	 * Reads a finished run from Apify and makes or updates its products. Saves the source's report at the end.
+	 *
+	 * @param string $source  instagram or threads.
+	 * @param array  $pending The pending run saved by GOCNHAKIM_APIFY_Webhook::start().
 	 * @return void
 	 */
-	private function finish_threads( array $pending ) {
+	private function finish_run( $source, array $pending ) {
 		$this->reset( 'apify-webhook' );
 		$this->settings = GOCNHAKIM_IG_Settings::get();
 		$token          = $this->settings['apify_token'];
@@ -299,11 +318,12 @@ class GOCNHAKIM_IG_Sync {
 
 		$run = GOCNHAKIM_IG_Apify::get_run( $token, $run_id );
 		if ( is_wp_error( $run ) ) {
-			$this->threads_failed( $run->get_error_message() );
+			$this->run_failed( $source, $run->get_error_message() );
 			return;
 		}
 		$status = isset( $run['status'] ) ? (string) $run['status'] : '';
-		GOCNHAKIM_THREADS_Webhook::log(
+		GOCNHAKIM_APIFY_Webhook::log(
+			$source,
 			'run read from Apify',
 			array_intersect_key( $run, array_flip( array( 'id', 'status', 'statusMessage', 'startedAt', 'finishedAt', 'defaultDatasetId', 'defaultKeyValueStoreId' ) ) )
 		);
@@ -311,24 +331,43 @@ class GOCNHAKIM_IG_Sync {
 		// The input the actor received, logged next to the input this site sent. The two show what the actor ran with.
 		$store = isset( $run['defaultKeyValueStoreId'] ) ? (string) $run['defaultKeyValueStoreId'] : '';
 		$input = GOCNHAKIM_IG_Apify::get_input( $token, $store );
-		GOCNHAKIM_THREADS_Webhook::log( 'input the actor received', is_wp_error( $input ) ? array( 'error' => $input->get_error_message() ) : $input );
-		GOCNHAKIM_THREADS_Webhook::log( 'input this site sent', isset( $pending['input'] ) && is_array( $pending['input'] ) ? $pending['input'] : array() );
+		GOCNHAKIM_APIFY_Webhook::log( $source, 'input the actor received', is_wp_error( $input ) ? array( 'error' => $input->get_error_message() ) : $input );
+		GOCNHAKIM_APIFY_Webhook::log( $source, 'input this site sent', isset( $pending['input'] ) && is_array( $pending['input'] ) ? $pending['input'] : array() );
 
 		if ( 'SUCCEEDED' !== $status ) {
 			/* translators: 1: Apify run ID, 2: run status */
-			$this->threads_failed( sprintf( __( 'Apify run %1$s ended with status %2$s.', 'gocnhakim-instagram-sync' ), $run_id, '' !== $status ? $status : __( 'unknown', 'gocnhakim-instagram-sync' ) ) );
+			$this->run_failed( $source, sprintf( __( 'Apify run %1$s ended with status %2$s.', 'gocnhakim-instagram-sync' ), $run_id, '' !== $status ? $status : __( 'unknown', 'gocnhakim-instagram-sync' ) ) );
 			return;
 		}
 
 		$dataset = isset( $run['defaultDatasetId'] ) ? (string) $run['defaultDatasetId'] : '';
 		$items   = GOCNHAKIM_IG_Apify::get_dataset_items( $token, $dataset );
 		if ( is_wp_error( $items ) ) {
-			$this->threads_failed( $items->get_error_message() );
+			$this->run_failed( $source, $items->get_error_message() );
 			return;
 		}
 
+		if ( 'threads' === $source ) {
+			$this->finish_threads_items( $items, $pending );
+		} else {
+			$this->finish_instagram_items( $items, $pending );
+		}
+
+		GOCNHAKIM_APIFY_Webhook::clear_pending( $source );
+		$this->finish( self::report_option( $source ) );
+	}
+
+	/**
+	 * Threads: the dataset's post rows become products. The report says how many rows were read and why any were left out.
+	 *
+	 * @param array $items   Dataset items of the run.
+	 * @param array $pending The pending run.
+	 * @return void
+	 */
+	private function finish_threads_items( array $items, array $pending ) {
 		$result = GOCNHAKIM_THREADS_Apify::collect_posts( $items, $pending['username'], (int) $pending['limit'] );
-		GOCNHAKIM_THREADS_Webhook::log(
+		GOCNHAKIM_APIFY_Webhook::log(
+			'threads',
 			'dataset read',
 			array(
 				'items'     => count( $items ),
@@ -369,22 +408,36 @@ class GOCNHAKIM_IG_Sync {
 			);
 		}
 		$this->report['message'] = trim( $this->report['message'] . ' ' . $note );
-
-		delete_option( GOCNHAKIM_THREADS_Webhook::PENDING_OPTION );
-		$this->finish( self::THREADS_REPORT_OPTION );
 	}
 
 	/**
-	 * Ends a Threads run that could not be read. Its pending run is dropped, so the next sync can start a new one.
+	 * Instagram: the dataset's posts become products. A full list (as many posts as the limit) may be only part of the
+	 * account, so removals are skipped then.
 	 *
+	 * @param array $items   Dataset items of the run.
+	 * @param array $pending The pending run.
+	 * @return void
+	 */
+	private function finish_instagram_items( array $items, array $pending ) {
+		$posts = GOCNHAKIM_IG_Apify::map_items( $items );
+		GOCNHAKIM_APIFY_Webhook::log( 'instagram', 'dataset read', array( 'items' => count( $items ), 'usable' => count( $posts ) ) );
+
+		$complete = count( $posts ) > 0 && count( $posts ) < (int) $pending['limit'];
+		$this->process_items( $posts, $complete, 'instagram' );
+	}
+
+	/**
+	 * Ends a run that could not be read. Its pending run is dropped, so the next sync can start a new one.
+	 *
+	 * @param string $source  instagram or threads.
 	 * @param string $message Reason.
 	 * @return void
 	 */
-	private function threads_failed( $message ) {
+	private function run_failed( $source, $message ) {
 		$this->report['status']  = 'error';
-		$this->report['message'] = 'Threads: ' . $message;
-		delete_option( GOCNHAKIM_THREADS_Webhook::PENDING_OPTION );
-		$this->finish( self::THREADS_REPORT_OPTION );
+		$this->report['message'] = GOCNHAKIM_APIFY_Webhook::label( $source ) . ': ' . $message;
+		GOCNHAKIM_APIFY_Webhook::clear_pending( $source );
+		$this->finish( self::report_option( $source ) );
 	}
 
 	/**
@@ -399,8 +452,11 @@ class GOCNHAKIM_IG_Sync {
 	}
 
 	/**
-	 * Apify returns the newest posts in one call. A full list (as many posts as the limit) may be only part of
-	 * the account, so removals are skipped in that case. So are removals after an empty list.
+	 * Instagram through Apify. Starts the post scraper and returns at once: its webhook makes the products when the run
+	 * finishes. Apify returns the newest posts in one run, so a full list (as many posts as the limit) may be only part
+	 * of the account. Removals are skipped then.
+	 *
+	 * The profile photo is a separate run, read once a day, and is read here.
 	 *
 	 * @return void
 	 */
@@ -410,16 +466,25 @@ class GOCNHAKIM_IG_Sync {
 			return;
 		}
 
-		$limit = (int) $this->settings['apify_limit'];
-		$posts = GOCNHAKIM_IG_Apify::fetch_posts( $this->settings['apify_token'], $this->settings['apify_username'], $limit );
-		if ( is_wp_error( $posts ) ) {
-			$this->source_failed( 'instagram', $posts->get_error_message() );
+		$limit = GOCNHAKIM_IG_Apify::effective_limit( $this->settings['apify_limit'] );
+		$run   = GOCNHAKIM_APIFY_Webhook::start(
+			'instagram',
+			$this->settings['apify_token'],
+			GOCNHAKIM_IG_Apify::POST_ACTOR,
+			GOCNHAKIM_IG_Apify::request_input( $this->settings['apify_username'], $limit ),
+			$this->settings['apify_username'],
+			$limit
+		);
+		if ( is_wp_error( $run ) ) {
+			$this->source_failed( 'instagram', $run->get_error_message() );
 			return;
 		}
 
-		$complete = count( $posts ) > 0 && count( $posts ) < $limit;
-		$this->process_items( $posts, $complete, 'instagram' );
 		$this->sources_ok++;
+		/* translators: %s: Apify run ID */
+		$message                 = sprintf( __( 'Apify run %s started. The Instagram products are made when it finishes.', 'gocnhakim-instagram-sync' ), $run['run_id'] );
+		$this->report['message'] = trim( $this->report['message'] . ' Instagram: ' . $message );
+
 		$this->sync_avatar();
 	}
 

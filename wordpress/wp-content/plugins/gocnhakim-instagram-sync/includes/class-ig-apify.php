@@ -26,28 +26,37 @@ class GOCNHAKIM_IG_Apify {
 	const MAX_LIMIT     = 200;
 
 	/**
-	 * Runs the post scraper and returns the posts, newest first, in the Graph-style shape.
+	 * The input of the post scraper: the account's newest posts, up to the limit.
 	 *
-	 * @param string $token    Apify API token.
 	 * @param string $username Instagram username, with or without @.
-	 * @param int    $limit    Maximum posts to return (1 to 200).
-	 * @return array|WP_Error
+	 * @param int    $limit    Posts to ask for.
+	 * @return array
 	 */
-	public static function fetch_posts( $token, $username, $limit ) {
-		$limit = max( 1, min( self::MAX_LIMIT, (int) $limit ) );
-
-		$raw_items = self::run_actor(
-			self::POST_ACTOR,
-			$token,
-			array(
-				'username'     => array( self::clean_username( $username ) ),
-				'resultsLimit' => $limit,
-			)
+	public static function request_input( $username, $limit ) {
+		return array(
+			'username'     => array( self::clean_username( $username ) ),
+			'resultsLimit' => self::effective_limit( $limit ),
 		);
-		if ( is_wp_error( $raw_items ) ) {
-			return $raw_items;
-		}
+	}
 
+	/**
+	 * Keeps a limit between 1 and MAX_LIMIT, the range the post scraper accepts.
+	 *
+	 * @param mixed $limit Limit from the settings.
+	 * @return int
+	 */
+	public static function effective_limit( $limit ) {
+		return max( 1, min( self::MAX_LIMIT, (int) $limit ) );
+	}
+
+	/**
+	 * Maps the items of a post scraper run to posts in the Graph-style shape, in the order of the dataset.
+	 * Items without an ID are skipped.
+	 *
+	 * @param array $raw_items Dataset items of the run.
+	 * @return array[]
+	 */
+	public static function map_items( array $raw_items ) {
 		$posts = array();
 		foreach ( $raw_items as $raw ) {
 			if ( is_array( $raw ) ) {
@@ -57,7 +66,6 @@ class GOCNHAKIM_IG_Apify {
 				}
 			}
 		}
-
 		return $posts;
 	}
 
@@ -222,7 +230,7 @@ class GOCNHAKIM_IG_Apify {
 	 * @param string $actor    Actor ID, such as futurizerush~meta-threads-scraper.
 	 * @param string $token    Apify token.
 	 * @param array  $input    Actor input.
-	 * @param string $webhooks Base64 JSON array of webhooks, from GOCNHAKIM_THREADS_Webhook::webhooks_param(). '' for none.
+	 * @param string $webhooks Base64 JSON array of webhooks, from GOCNHAKIM_APIFY_Webhook::webhooks_param(). '' for none.
 	 * @return array|WP_Error The run, with id, status, defaultDatasetId and defaultKeyValueStoreId.
 	 */
 	public static function start_run( $actor, $token, array $input, $webhooks = '' ) {

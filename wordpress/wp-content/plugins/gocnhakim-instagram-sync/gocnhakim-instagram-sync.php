@@ -22,7 +22,7 @@ require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-settings.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-api.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-apify.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-threads-apify.php';
-require_once GOCNHAKIM_IG_DIR . 'includes/class-threads-webhook.php';
+require_once GOCNHAKIM_IG_DIR . 'includes/class-apify-webhook.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-r2-images.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-gemini.php';
 require_once GOCNHAKIM_IG_DIR . 'includes/class-ig-sync.php';
@@ -41,7 +41,7 @@ function gocnhakim_ig_boot() {
 
 	add_action( GOCNHAKIM_IG_Sync::CRON_HOOK, array( 'GOCNHAKIM_IG_Sync', 'run_from_cron' ) );
 	add_action( 'init', array( 'GOCNHAKIM_IG_Sync', 'ensure_scheduled' ) );
-	GOCNHAKIM_THREADS_Webhook::init();
+	GOCNHAKIM_APIFY_Webhook::init();
 	GOCNHAKIM_IG_Admin::init();
 	GOCNHAKIM_IG_R2_Admin::init();
 	GOCNHAKIM_IG_Gemini_Admin::init();

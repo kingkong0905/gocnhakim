@@ -1,15 +1,16 @@
 <?php
 /**
- * Unit tests for the Threads webhook: the webhook parameter of the run request, the run ID in the payload Apify sends
- * back, the masking of the token in the log, and the collection of a finished run's rows. No WordPress needed.
+ * Unit tests for the Apify webhook: the webhook parameter of the run request, the run ID in the payload Apify sends
+ * back, the masking of the token in the log, the routes and names of the sources, and the collection of a finished
+ * Threads run's rows. No WordPress needed.
  *
  * Run from the repository root:
- *   php tests/instagram-sync/threads-webhook-test.php
+ *   php tests/instagram-sync/apify-webhook-test.php
  */
 
 define( 'GOCNHAKIM_IG_TESTS', true );
 require __DIR__ . '/../../wordpress/wp-content/plugins/gocnhakim-instagram-sync/includes/class-threads-apify.php';
-require __DIR__ . '/../../wordpress/wp-content/plugins/gocnhakim-instagram-sync/includes/class-threads-webhook.php';
+require __DIR__ . '/../../wordpress/wp-content/plugins/gocnhakim-instagram-sync/includes/class-apify-webhook.php';
 
 $failures = 0;
 $total    = 0;
@@ -50,27 +51,39 @@ function webhook_row( array $changes = array() ) {
 
 // The run request carries the callback URL, base64 encoded, with the events the sync waits for.
 $url     = 'https://shop.example/wp-json/gocnhakim/v1/apify-threads?token=SECRET';
-$decoded = json_decode( base64_decode( GOCNHAKIM_THREADS_Webhook::webhooks_param( $url ) ), true );
+$decoded = json_decode( base64_decode( GOCNHAKIM_APIFY_Webhook::webhooks_param( $url ) ), true );
 expect_same( 'webhooks param: one webhook', 1, count( $decoded ) );
 expect_same( 'webhooks param: callback URL', $url, $decoded[0]['requestUrl'] );
-expect_same( 'webhooks param: event types', GOCNHAKIM_THREADS_Webhook::EVENTS, $decoded[0]['eventTypes'] );
+expect_same( 'webhooks param: event types', GOCNHAKIM_APIFY_Webhook::EVENTS, $decoded[0]['eventTypes'] );
 expect_same(
 	'events: success, failure, timeout and abort',
 	array( 'ACTOR.RUN.SUCCEEDED', 'ACTOR.RUN.FAILED', 'ACTOR.RUN.TIMED_OUT', 'ACTOR.RUN.ABORTED' ),
-	GOCNHAKIM_THREADS_Webhook::EVENTS
+	GOCNHAKIM_APIFY_Webhook::EVENTS
 );
 
+// Each source has its own route, pending run and cron hook, so the two never share state.
+expect_same( 'sources: routes', array( '/apify-threads', '/apify-instagram' ), array_column( GOCNHAKIM_APIFY_Webhook::SOURCES, 'route' ) );
+expect_same( 'sources: pending options differ', 2, count( array_unique( array_column( GOCNHAKIM_APIFY_Webhook::SOURCES, 'pending' ) ) ) );
+expect_same( 'sources: cron hooks differ', 2, count( array_unique( array_column( GOCNHAKIM_APIFY_Webhook::SOURCES, 'cron' ) ) ) );
+expect_same(
+	'sources: Threads keeps the names it had before',
+	array( 'gocnhakim_threads_pending_run', 'gocnhakim_threads_run_done' ),
+	array( GOCNHAKIM_APIFY_Webhook::SOURCES['threads']['pending'], GOCNHAKIM_APIFY_Webhook::SOURCES['threads']['cron'] )
+);
+expect_same( 'label: Threads', 'Threads', GOCNHAKIM_APIFY_Webhook::label( 'threads' ) );
+expect_same( 'label: Instagram', 'Instagram', GOCNHAKIM_APIFY_Webhook::label( 'instagram' ) );
+
 // The run ID comes from Apify's event data. The other places are fallbacks.
-expect_same( 'run id: eventData.actorRunId', 'RUN1', GOCNHAKIM_THREADS_Webhook::run_id_from_payload( array( 'eventData' => array( 'actorRunId' => 'RUN1' ) ) ) );
-expect_same( 'run id: top-level actorRunId', 'RUN2', GOCNHAKIM_THREADS_Webhook::run_id_from_payload( array( 'actorRunId' => 'RUN2' ) ) );
-expect_same( 'run id: resource.id', 'RUN3', GOCNHAKIM_THREADS_Webhook::run_id_from_payload( array( 'resource' => array( 'id' => 'RUN3' ) ) ) );
-expect_same( 'run id: none in the payload', '', GOCNHAKIM_THREADS_Webhook::run_id_from_payload( array( 'eventData' => 'text' ) ) );
-expect_same( 'run id: empty string is not an ID', '', GOCNHAKIM_THREADS_Webhook::run_id_from_payload( array( 'eventData' => array( 'actorRunId' => '' ) ) ) );
+expect_same( 'run id: eventData.actorRunId', 'RUN1', GOCNHAKIM_APIFY_Webhook::run_id_from_payload( array( 'eventData' => array( 'actorRunId' => 'RUN1' ) ) ) );
+expect_same( 'run id: top-level actorRunId', 'RUN2', GOCNHAKIM_APIFY_Webhook::run_id_from_payload( array( 'actorRunId' => 'RUN2' ) ) );
+expect_same( 'run id: resource.id', 'RUN3', GOCNHAKIM_APIFY_Webhook::run_id_from_payload( array( 'resource' => array( 'id' => 'RUN3' ) ) ) );
+expect_same( 'run id: none in the payload', '', GOCNHAKIM_APIFY_Webhook::run_id_from_payload( array( 'eventData' => 'text' ) ) );
+expect_same( 'run id: empty string is not an ID', '', GOCNHAKIM_APIFY_Webhook::run_id_from_payload( array( 'eventData' => array( 'actorRunId' => '' ) ) ) );
 
 // The token never reaches the log.
-expect_same( 'mask url: token hidden', 'https://shop.example/x?token=***&a=1', GOCNHAKIM_THREADS_Webhook::mask_url( 'https://shop.example/x?token=SECRET&a=1' ) );
-expect_same( 'mask url: no token, unchanged', 'https://shop.example/x?a=1', GOCNHAKIM_THREADS_Webhook::mask_url( 'https://shop.example/x?a=1' ) );
-expect_same( 'mask query: token hidden, others kept', array( 'token' => '***', 'page' => '2' ), GOCNHAKIM_THREADS_Webhook::mask_query( array( 'token' => 'SECRET', 'page' => '2' ) ) );
+expect_same( 'mask url: token hidden', 'https://shop.example/x?token=***&a=1', GOCNHAKIM_APIFY_Webhook::mask_url( 'https://shop.example/x?token=SECRET&a=1' ) );
+expect_same( 'mask url: no token, unchanged', 'https://shop.example/x?a=1', GOCNHAKIM_APIFY_Webhook::mask_url( 'https://shop.example/x?a=1' ) );
+expect_same( 'mask query: token hidden, others kept', array( 'token' => '***', 'page' => '2' ), GOCNHAKIM_APIFY_Webhook::mask_query( array( 'token' => 'SECRET', 'page' => '2' ) ) );
 
 // The finished run's rows become posts. Rows that cannot be products are counted by media type. The profile row is not a post.
 $rows = array(

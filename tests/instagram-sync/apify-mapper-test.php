@@ -102,5 +102,20 @@ expect_same( 'null fields: caption is empty string', '', $nulls['caption'] );
 expect_same( 'null fields: permalink is empty string', '', $nulls['permalink'] );
 expect_same( 'null fields: still an image', 'IMAGE', $nulls['media_type'] );
 
+// The input of the webhook run: the username without @, and a limit within the actor's range.
+expect_same( 'limit: kept when in range', 50, GOCNHAKIM_IG_Apify::effective_limit( 50 ) );
+expect_same( 'limit: raised to 1', 1, GOCNHAKIM_IG_Apify::effective_limit( 0 ) );
+expect_same( 'limit: capped at 200', 200, GOCNHAKIM_IG_Apify::effective_limit( 500 ) );
+expect_same(
+	'request input: @ removed, limit sent as resultsLimit',
+	array( 'username' => array( 'kim.official' ), 'resultsLimit' => 30 ),
+	GOCNHAKIM_IG_Apify::request_input( '@kim.official', 30 )
+);
+
+// The dataset items become posts; items that are not arrays or have no ID are skipped.
+$mapped = GOCNHAKIM_IG_Apify::map_items( array( 'not an item', array( 'id' => '600', 'type' => 'Image', 'displayUrl' => 'https://cdn.example/a.jpg' ), array( 'type' => 'Image' ) ) );
+expect_same( 'map items: only the item with an ID is kept', array( '600' ), array_column( $mapped, 'id' ) );
+expect_same( 'map items: empty list gives no posts', array(), GOCNHAKIM_IG_Apify::map_items( array() ) );
+
 echo PHP_EOL . ( $total - $failures ) . ' of ' . $total . ' passed' . PHP_EOL;
 exit( $failures ? 1 : 0 );

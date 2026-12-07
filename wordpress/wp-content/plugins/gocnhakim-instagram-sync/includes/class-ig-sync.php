@@ -49,6 +49,12 @@ class GOCNHAKIM_IG_Sync {
 	/** @var int Number of sources (Instagram, Threads) read successfully in this run. */
 	private $sources_ok = 0;
 
+	/** @var int Products that matched a post and had nothing to change, in this run. */
+	private $unchanged = 0;
+
+	/** @var int Posts skipped because the shop owner moved their product to the trash. It is not brought back. */
+	private $trashed_skipped = 0;
+
 	/**
 	 * Entry point for WP-Cron.
 	 */
@@ -91,6 +97,8 @@ class GOCNHAKIM_IG_Sync {
 		$this->gemini_stopped  = false;
 		$this->source_failures = array();
 		$this->sources_ok      = 0;
+		$this->unchanged       = 0;
+		$this->trashed_skipped = 0;
 		$this->report          = array(
 			'trigger' => $trigger,
 			'started' => time(),
@@ -365,7 +373,9 @@ class GOCNHAKIM_IG_Sync {
 	 * @return void
 	 */
 	private function process_items( array $items, $complete, $source = 'instagram' ) {
-		$before = array( $this->report['created'], $this->report['updated'], $this->report['images'] );
+		$before           = array( $this->report['created'], $this->report['updated'], $this->report['images'] );
+		$unchanged_before = $this->unchanged;
+		$trashed_before   = $this->trashed_skipped;
 
 		$seen = array();
 		foreach ( $items as $item ) {
@@ -391,6 +401,17 @@ class GOCNHAKIM_IG_Sync {
 			$removed,
 			$this->report['images'] - $before[2]
 		);
+		$unchanged = $this->unchanged - $unchanged_before;
+		if ( $unchanged > 0 ) {
+			/* translators: %d: products that already matched their post and had nothing to change */
+			$message .= ' ' . sprintf( __( '%d unchanged.', 'gocnhakim-instagram-sync' ), $unchanged );
+		}
+		$trashed = $this->trashed_skipped - $trashed_before;
+		if ( $trashed > 0 ) {
+			/* translators: %d: posts skipped because their product is in the trash */
+			$message .= ' ' . sprintf( __( '%d skipped: their product is in the trash. Restore it there to sync it again.', 'gocnhakim-instagram-sync' ), $trashed );
+		}
+
 		$message = ( 'threads' === $source ? 'Threads: ' : 'Instagram: ' ) . $message;
 
 		if ( ! $complete ) {
@@ -471,7 +492,8 @@ class GOCNHAKIM_IG_Sync {
 
 		$product_id = $this->resolve_product_id( $media_id );
 		if ( -1 === $product_id ) {
-			return; // The shop owner deleted this product on purpose.
+			++$this->trashed_skipped; // The shop owner moved this product to the trash on purpose.
+			return;
 		}
 
 		$is_new  = ! $product_id;
@@ -582,6 +604,8 @@ class GOCNHAKIM_IG_Sync {
 			$this->report['created']++;
 		} elseif ( $changed ) {
 			$this->report['updated']++;
+		} else {
+			++$this->unchanged;
 		}
 	}
 
@@ -865,8 +889,19 @@ class GOCNHAKIM_IG_Sync {
 			return 0;
 		}
 
-		$live = array();
+		// MySQL compares meta values without regard to letter case, so each stored key is checked again exactly.
+		$matches = array();
 		foreach ( $ids as $id ) {
+			if ( (string) get_post_meta( $id, '_ig_media_id', true ) === (string) $media_id ) {
+				$matches[] = (int) $id;
+			}
+		}
+		if ( ! $matches ) {
+			return 0;
+		}
+
+		$live = array();
+		foreach ( $matches as $id ) {
 			if ( 'trash' !== get_post_status( $id ) ) {
 				$live[] = (int) $id;
 			}

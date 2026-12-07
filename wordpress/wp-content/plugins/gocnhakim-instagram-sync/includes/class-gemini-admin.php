@@ -26,6 +26,9 @@ class GOCNHAKIM_IG_Gemini_Admin {
 		add_action( 'admin_post_gocnhakim_gemini_models', array( __CLASS__, 'handle_models' ) );
 		add_action( 'admin_post_gocnhakim_gemini_refresh', array( __CLASS__, 'handle_refresh' ) );
 		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_refresh_batch' ) );
+		add_action( 'admin_post_gocnhakim_gemini_product', array( __CLASS__, 'handle_product' ) );
+		// Products list: an "Update with Gemini" link under each product's name. wp-admin only.
+		add_filter( 'post_row_actions', array( __CLASS__, 'add_row_action' ), 10, 2 );
 	}
 
 	public static function add_menu() {
@@ -237,6 +240,97 @@ class GOCNHAKIM_IG_Gemini_Admin {
 
 		/* translators: %d: number of models */
 		self::back( 'success', sprintf( __( 'Found %d models. Pick one and save.', 'gocnhakim-instagram-sync' ), count( $models ) ) );
+	}
+
+	/**
+	 * Products list: an "Update with Gemini" link in the row actions of each product. It rewrites that one product.
+	 *
+	 * @param array   $actions Row actions of the product.
+	 * @param WP_Post $post    The product.
+	 * @return array
+	 */
+	public static function add_row_action( $actions, $post ) {
+		if ( ! $post instanceof WP_Post || 'product' !== $post->post_type || 'trash' === $post->post_status || ! current_user_can( 'manage_woocommerce' ) ) {
+			return $actions;
+		}
+
+		$url     = wp_nonce_url(
+			add_query_arg(
+				array(
+					'action'  => 'gocnhakim_gemini_product',
+					'product' => (int) $post->ID,
+				),
+				admin_url( 'admin-post.php' )
+			),
+			self::product_nonce( $post->ID )
+		);
+		$confirm = __( "Rewrite this product's name, URL, description and SEO fields with Gemini? Its old link will stop working unless WordPress redirects it.", 'gocnhakim-instagram-sync' );
+		$link    = '<a href="' . esc_url( $url ) . '" onclick="return confirm(\'' . esc_js( $confirm ) . '\');">' . esc_html__( 'Update with Gemini', 'gocnhakim-instagram-sync' ) . '</a>';
+
+		// Placed after "Edit", so the link sits with the other product actions.
+		$new = array();
+		foreach ( $actions as $key => $action ) {
+			$new[ $key ] = $action;
+			if ( 'edit' === $key ) {
+				$new['gocnhakim_gemini'] = $link;
+			}
+		}
+		if ( ! isset( $new['gocnhakim_gemini'] ) ) {
+			$new['gocnhakim_gemini'] = $link;
+		}
+		return $new;
+	}
+
+	/**
+	 * Row action: writes Gemini's name, URL, description and SEO fields on one product, then returns to the products list.
+	 * The call runs now, not in the background, because one product takes a few seconds.
+	 */
+	public static function handle_product() {
+		$product_id = isset( $_GET['product'] ) ? absint( wp_unslash( $_GET['product'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- checked by check_admin_referer() below.
+		check_admin_referer( self::product_nonce( $product_id ) );
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_die( esc_html__( 'You do not have permission to do this.', 'gocnhakim-instagram-sync' ) );
+		}
+
+		// Back to the list the link was clicked on, so its filters and page stay as they were.
+		$list = wp_get_referer();
+		if ( ! $list ) {
+			$list = admin_url( 'edit.php?post_type=product' );
+		}
+
+		// The "for new products" switch does not matter here: a button press always asks Gemini, as long as a key and model are saved.
+		$settings = GOCNHAKIM_IG_Settings::get();
+		if ( '' === $settings['gemini_api_key'] || '' === $settings['gemini_model'] ) {
+			self::back( 'error', __( 'Save a Gemini API key and model on the Gemini Product URLs page first.', 'gocnhakim-instagram-sync' ), $list );
+		}
+
+		$product = $product_id ? wc_get_product( $product_id ) : false;
+		if ( ! $product || 'product' !== get_post_type( $product_id ) || 'trash' === $product->get_status() ) {
+			self::back( 'error', __( 'That product was not found, or it is in the trash.', 'gocnhakim-instagram-sync' ), $list );
+		}
+
+		if ( function_exists( 'set_time_limit' ) ) {
+			set_time_limit( 120 ); // One Gemini call can take up to a minute.
+		}
+
+		$outcome = self::refresh_product( $product, $settings );
+		if ( is_wp_error( $outcome ) ) {
+			/* translators: 1: product name, 2: reason */
+			self::back( 'error', sprintf( __( 'Gemini did not update "%1$s": %2$s', 'gocnhakim-instagram-sync' ), $product->get_name(), $outcome->get_error_message() ), $list );
+		}
+
+		/* translators: %s: product name */
+		self::back( 'success', sprintf( __( 'Gemini updated "%s".', 'gocnhakim-instagram-sync' ), $product->get_name() ), $list );
+	}
+
+	/**
+	 * Nonce action of the row link for one product. The ID is part of it, so a link cannot be reused for another product.
+	 *
+	 * @param int $product_id Product ID.
+	 * @return string
+	 */
+	private static function product_nonce( $product_id ) {
+		return 'gocnhakim_gemini_product_' . (int) $product_id;
 	}
 
 	/**
@@ -477,10 +571,11 @@ class GOCNHAKIM_IG_Gemini_Admin {
 	/**
 	 * Shows the message on the next page view. The notice is shown by GOCNHAKIM_IG_Admin::show_notice().
 	 *
-	 * @param string $type success or error.
-	 * @param string $text Message.
+	 * @param string $type     success or error.
+	 * @param string $text     Message.
+	 * @param string $location Page to go back to. Empty for the Gemini page.
 	 */
-	private static function back( $type, $text ) {
+	private static function back( $type, $text, $location = '' ) {
 		set_transient(
 			'gocnhakim_ig_notice_' . get_current_user_id(),
 			array(
@@ -489,7 +584,7 @@ class GOCNHAKIM_IG_Gemini_Admin {
 			),
 			MINUTE_IN_SECONDS
 		);
-		wp_safe_redirect( admin_url( 'admin.php?page=' . self::PAGE ) );
+		wp_safe_redirect( '' !== $location ? $location : admin_url( 'admin.php?page=' . self::PAGE ) );
 		exit;
 	}
 

@@ -27,6 +27,7 @@ class GOCNHAKIM_IG_Admin {
 		// Priority 100 runs after WooCommerce has built its own column list.
 		add_filter( 'manage_edit-product_columns', array( __CLASS__, 'add_source_column' ), 100 );
 		add_action( 'manage_product_posts_custom_column', array( __CLASS__, 'render_source_column' ), 10, 2 );
+		add_action( 'admin_head', array( __CLASS__, 'print_list_styles' ) );
 	}
 
 	/**
@@ -47,6 +48,18 @@ class GOCNHAKIM_IG_Admin {
 			$new['gocnhakim_source'] = __( 'Source', 'gocnhakim-instagram-sync' );
 		}
 		return $new;
+	}
+
+	/**
+	 * Products list: gives the Source column room for its label. WordPress sizes the column from its content and
+	 * squeezes it to a sliver, so the header and the label wrap one letter per line.
+	 */
+	public static function print_list_styles() {
+		$screen = get_current_screen();
+		if ( ! $screen || 'edit-product' !== $screen->id ) {
+			return;
+		}
+		echo '<style>.wp-list-table .column-gocnhakim_source { width: 100px; white-space: nowrap; }</style>' . PHP_EOL;
 	}
 
 	/**

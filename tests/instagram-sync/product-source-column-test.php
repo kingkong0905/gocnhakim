@@ -30,6 +30,12 @@ function __( $text ) {
 	return $text;
 }
 
+// The screen the style check sees. Set per test below.
+$GLOBALS['screen_id'] = 'edit-product';
+function get_current_screen() {
+	return (object) array( 'id' => $GLOBALS['screen_id'] );
+}
+
 $failures = 0;
 $total    = 0;
 
@@ -108,6 +114,24 @@ expect_equal(
 	'other columns print nothing',
 	'',
 	render( 'price', 1 )
+);
+
+// The Source column gets a width and no wrapping, on the products list only.
+function list_styles( $screen_id ) {
+	$GLOBALS['screen_id'] = $screen_id;
+	ob_start();
+	GOCNHAKIM_IG_Admin::print_list_styles();
+	return ob_get_clean();
+}
+expect_equal(
+	'products list: Source column width style printed',
+	'<style>.wp-list-table .column-gocnhakim_source { width: 100px; white-space: nowrap; }</style>' . PHP_EOL,
+	list_styles( 'edit-product' )
+);
+expect_equal(
+	'posts list: no style printed',
+	'',
+	list_styles( 'edit-post' )
 );
 
 echo PHP_EOL . ( $total - $failures ) . ' of ' . $total . ' passed' . PHP_EOL;

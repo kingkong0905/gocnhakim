@@ -29,6 +29,7 @@ function kf_text_defaults() {
 		'kf_followers'         => '',
 		'kf_phone'             => '',
 		'kf_ga_id'             => '',
+		'kf_gtm_id'            => '',
 		'kf_ads_id'            => '',
 		'kf_ads_label'         => '',
 		'kf_fb_app_id'         => '',

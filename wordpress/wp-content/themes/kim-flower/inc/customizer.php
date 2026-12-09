@@ -28,6 +28,7 @@ function kim_flower_customizer_fields() {
 			'kf_return_days'       => __( 'Return window in days, sent to Google (0 = same day, for example 2 hours; empty = not stated)', 'kim-flower' ),
 		),
 		'kim_flower_analytics' => array(
+			'kf_gtm_id' => __( 'Google Tag Manager container ID (GTM-XXXXXXX). Empty = no Tag Manager.', 'kim-flower' ),
 			'kf_ga_id' => __( 'Google Analytics measurement ID (G-XXXXXXX). Empty = no tracking.', 'kim-flower' ),
 			'kf_ads_id' => __( 'Google Ads ID (AW-XXXXXXXXX). Empty = no Google Ads tag.', 'kim-flower' ),
 			'kf_ads_label' => __( 'Google Ads conversion label, for example AbC-D_eFgHi. Empty = no conversions.', 'kim-flower' ),

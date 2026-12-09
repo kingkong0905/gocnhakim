@@ -1,7 +1,7 @@
 <?php
 /**
- * Google Analytics 4, Google Ads and click tracking. The IDs are set in Appearance > Customize > Analytics. Nothing is
- * loaded while they are empty.
+ * Google Tag Manager, Google Analytics 4, Google Ads and click tracking. The IDs are set in Appearance > Customize >
+ * Analytics. Nothing is loaded while they are empty.
  *
  * GA4 events: select_item (a click on a product photo), cta_click (a click on Mua ngay, Gọi, Đặt qua Zalo, Xem bó hoa
  * này or a post card), and view_item (a product page view).
@@ -41,6 +41,29 @@ function kim_flower_ads_label() {
 }
 
 /**
+ * @return string Google Tag Manager container ID (GTM-XXXXXXX), or ''.
+ */
+function kim_flower_gtm_id() {
+	$id = trim( (string) kf_text( 'kf_gtm_id' ) );
+	return preg_match( '/^GTM-[A-Z0-9]+$/', $id ) ? $id : '';
+}
+
+/**
+ * The Google Tag Manager loader, in the page head. It runs before the Google tag below, and it is only output when the
+ * container ID is set.
+ */
+function kim_flower_gtm_head() {
+	$id = kim_flower_gtm_id();
+	if ( '' === $id ) {
+		return;
+	}
+
+	echo '<script async src="https://www.googletagmanager.com/gtm.js?id=' . esc_attr( $id ) . '"></script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+	echo "<script>\n  window.dataLayer = window.dataLayer || [];\n  function gtag(){dataLayer.push(arguments);}\n  gtag('js', new Date());\n</script>\n";
+}
+add_action( 'wp_head', 'kim_flower_gtm_head', 1 );
+
+/**
  * The tags on the site: the GA4 measurement ID and the Google Ads ID, when they are set.
  *
  * @return string[]
@@ -70,10 +93,11 @@ function kim_flower_analytics_head() {
 add_action( 'wp_head', 'kim_flower_analytics_head', 2 );
 
 /**
- * The click script, in the footer. Only loaded when a tag is on. The conversion settings are passed to it.
+ * The click script, in the footer. Only loaded when a tag is on: Google Analytics, Google Ads or Tag Manager. The
+ * conversion settings are passed to it.
  */
 function kim_flower_track_assets() {
-	if ( empty( kim_flower_tag_ids() ) ) {
+	if ( empty( kim_flower_tag_ids() ) && '' === kim_flower_gtm_id() ) {
 		return;
 	}
 	wp_enqueue_script(

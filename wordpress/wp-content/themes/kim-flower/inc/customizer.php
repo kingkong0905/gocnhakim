@@ -25,6 +25,7 @@ function kim_flower_customizer_fields() {
 			'kf_followers'         => __( 'Follower count (leave empty to use the count from Instagram)', 'kim-flower' ),
 			'kf_phone'             => __( 'Call button phone number (for example 0901 234 567)', 'kim-flower' ),
 			'kf_fb_app_id'         => __( 'Facebook App ID (optional, from developers.facebook.com)', 'kim-flower' ),
+			'kf_return_days'       => __( 'Return window in days, sent to Google (0 = same day, for example 2 hours; empty = not stated)', 'kim-flower' ),
 		),
 		'kim_flower_analytics' => array(
 			'kf_ga_id' => __( 'Google Analytics measurement ID (G-XXXXXXX). Empty = no tracking.', 'kim-flower' ),

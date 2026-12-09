@@ -247,6 +247,53 @@ function kim_flower_seo_post_head( $id ) {
 }
 
 /**
+ * Return policy sent to Google with each product's offer. The value comes from Appearance > Customize > Shop profile.
+ * Empty = not stated, so nothing is sent. A number = the days a customer has to return an item (0 = same day).
+ *
+ * @return array|null MerchantReturnPolicy node, or null when the owner has not set a value.
+ */
+function kim_flower_seo_return_policy() {
+	$days = kf_text( 'kf_return_days' );
+	if ( ! preg_match( '/^\d{1,3}$/', $days ) ) {
+		return null;
+	}
+	// The policy page holds the details (for example, a 2-hour window for damaged or wrong items).
+	return array(
+		'@type'                => 'MerchantReturnPolicy',
+		'applicableCountry'    => 'VN',
+		'returnPolicyCategory' => 'https://schema.org/MerchantReturnFiniteReturnWindow',
+		'merchantReturnDays'   => (int) $days,
+		'merchantReturnLink'   => home_url( '/chinh-sach-doi-tra-bao-hanh-san-pham-goc-nha-kim/' ),
+	);
+}
+
+/**
+ * Shipping sent to Google with each product's offer: the delivery promise shown on the product page, 1 to 2 hours
+ * within the inner city of Ho Chi Minh City. No fee is sent, because the delivery service calculates the fee per order.
+ *
+ * @return array OfferShippingDetails node.
+ */
+function kim_flower_seo_shipping_details() {
+	return array(
+		'@type'               => 'OfferShippingDetails',
+		'shippingDestination' => array(
+			'@type'          => 'DefinedRegion',
+			'addressCountry' => 'VN',
+			'addressRegion'  => 'SG', // Thành phố Hồ Chí Minh, ISO 3166-2:VN. A region code cannot express inner districts only.
+		),
+		'deliveryTime'        => array(
+			'@type'       => 'ShippingDeliveryTime',
+			'transitTime' => array(
+				'@type'    => 'QuantitativeValue',
+				'minValue' => 1,
+				'maxValue' => 2,
+				'unitCode' => 'HUR',
+			),
+		),
+	);
+}
+
+/**
  * Meta description, Open Graph, Twitter tags and structured data (JSON-LD) for a product.
  *
  * @param int $id Product ID.
@@ -338,6 +385,11 @@ function kim_flower_seo_product_head( $id ) {
 			'itemCondition' => 'https://schema.org/NewCondition',
 			'seller'        => $organization,
 		);
+		$return_policy = kim_flower_seo_return_policy();
+		if ( $return_policy ) {
+			$node['offers']['hasMerchantReturnPolicy'] = $return_policy;
+		}
+		$node['offers']['shippingDetails'] = kim_flower_seo_shipping_details();
 	}
 
 	// Google needs an offer with a price for a Product. A product without a price ("Liên hệ") gets only the
